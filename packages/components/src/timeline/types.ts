@@ -1,13 +1,3 @@
-export interface Clip {
-  id: string
-  trackId: string
-  type: 'video' | 'audio' | 'text' | 'arrow' | 'rect'
-  startTime: number
-  duration: number
-  sourceOffset: number
-  sourceFileId: string
-}
-
 export interface Track {
   id: string
   type: 'video' | 'audio' | 'overlay'
@@ -17,7 +7,7 @@ export interface Track {
   visible: boolean
 }
 
-export type ClipData = {
+export interface ClipData {
   id: string
   trackId: string
   type: 'video' | 'audio' | 'text' | 'arrow' | 'rect'
@@ -25,4 +15,27 @@ export type ClipData = {
   duration: number
   sourceOffset: number
   sourceFileId: string
-}
+  properties?: {
+    text?: string
+    fontSize?: number
+    fontColor?: string
+    fontFamily?: string
+    x1?: number
+    y1?: number
+    x2?: number
+    y2?: number
+    arrowColor?: string
+    arrowWidth?: number
+    x?: number
+    y?: number
+    width?: number
+    height?: number
+    strokeColor?: string
+    strokeWidth?: number
+    fillColor?: string
+    posX?: number
+    posY?: number
+  }
+
+// For backward compatibility
+export type Clip = ClipData

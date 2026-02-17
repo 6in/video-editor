@@ -1,16 +1,19 @@
 import { clsx } from 'clsx'
 import { useRef, useEffect, useState } from 'react'
 import { TimeRuler } from '@movie-editor/components'
-import type { Track } from '@movie-editor/components'
+import type { Track, ClipData } from '@movie-editor/components/timeline/types'
 
 export interface TimelineProps {
-  tracks: Track[]
+  tracks: ClipData[][]
   duration: number
   currentTime: number
   zoom: number
   isPlaying: boolean
   onTimeChange?: (time: number) => void
   onPlayPause?: () => void
+  onClipSelect?: (clipId: string) => void
+  onClipUpdate?: (clipId: string, updates: Partial<ClipData>) => void
+  onClipDrop?: (sourceClip: ClipData, targetTrackId: string, targetTime: number) => void
   className?: string
 }
 
@@ -20,10 +23,12 @@ export function Timeline({
   currentTime,
   zoom,
   isPlaying,
-  onTimeChange,
-  onPlayPause,
-  className,
-}: TimelineProps) {
+      onPlayPause,
+      onClipSelect,
+      onClipUpdate,
+      onClipDrop,
+    },
+  }: TimelineProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const [scrollLeft, setScrollLeft] = useState(0)
   const [isDragging, setIsDragging] = useState(false)
@@ -37,9 +42,6 @@ export function Timeline({
     } else if (e.ctrlKey || e.metaKey) {
       // Vertical scroll with Ctrl/Cmd+Wheel
       e.preventDefault()
-      if (containerRef.current) {
-        containerRef.current.scrollTop += e.deltaY
-      }
     }
   }
 
@@ -50,10 +52,10 @@ export function Timeline({
     setDragStartTime(currentTime)
   }
 
-  const handlePlayheadDragMove = (e: MouseEvent) => {
+  const handlePlayheadDragMove = (_e: MouseEvent) => {
     if (!isDragging || !containerRef.current) return
 
-    const deltaX = e.clientX - dragStartX
+    const deltaX = _e.clientX - dragStartX
     const deltaTime = deltaX / zoom
     const newTime = Math.max(0, Math.min(duration, dragStartTime + deltaTime))
     onTimeChange?.(newTime)
@@ -72,7 +74,7 @@ export function Timeline({
         document.removeEventListener('mouseup', handlePlayheadDragEnd)
       }
     }
-  }, [isDragging, dragStartX, dragStartTime, zoom, duration])
+  }, [isDragging, dragStartX, dragStartTime, zoom, duration, onTimeChange])
 
   const handleScroll = () => {
     if (containerRef.current) {
@@ -88,15 +90,20 @@ export function Timeline({
     }
   }, [])
 
-  return (
-    <div
-      ref={containerRef}
-      className={clsx('flex flex-col h-full bg-gray-900', className)}
-      onWheel={handleWheel}
-    >
+      <div className="flex flex-col h-full bg-gray-900">
       {/* Time Ruler */}
       <div className="relative flex-shrink-0">
         <TimeRuler duration={duration} zoom={zoom} scrollLeft={scrollLeft} />
+      </div>
+
+      {/* Controls */}
+      <div className="flex-shrink-0 h-12 bg-gray-800 border-b border-gray-700 flex items-center justify-center gap-2">
+        <button onClick={onPlayPause} className="px-3 py-1 bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors">
+          {isPlaying ? 'Pause' : 'Play'}
+        </button>
+        <span className="text-sm text-gray-400">
+          {formatTime(currentTime)} / {formatTime(duration)}
+        </span>
       </div>
 
       {/* Tracks */}
@@ -118,6 +125,20 @@ export function Timeline({
                   )}
                 />
                 <span className="text-sm text-gray-300 truncate">{track.name}</span>
+                <div className="flex items-center gap-2 ml-auto">
+                  {/* Mute button for audio tracks */}
+                  {track.type === 'audio' && (
+                    <button className="p-1 rounded hover:bg-gray-700">
+                      M
+                    </button>
+                  )}
+                  {/* Visibility toggle for non-audio tracks */}
+                  {track.type !== 'audio' && (
+                    <button className="p-1 rounded hover:bg-gray-700">
+                      V
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Track Lane */}
@@ -131,39 +152,14 @@ export function Timeline({
                   right: 0,
                 }}
               >
-                {/* TODO: Add TrackLane component with clips */}
+                {/* Clips placeholder */}
+                <div className="absolute inset-0 flex items-center justify-center text-gray-500">
+                  <span className="text-xs">Clips here</span>
+                </div>
               </div>
             </div>
           ))}
         </div>
-
-        {/* Playhead */}
-        <div
-          className={clsx(
-            'absolute top-0 bottom-0 w-0.5 bg-red-500 z-10 cursor-ew-resize',
-            isDragging && 'cursor-grabbing'
-          )}
-          style={{
-            left: currentTime * zoom - scrollLeft,
-          }}
-          onMouseDown={handlePlayheadDragStart}
-        >
-          <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-3 h-3 bg-red-500 rotate-45" />
-          <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-2 h-2 bg-red-500 rounded-sm" />
-        </div>
-      </div>
-
-      {/* Controls */}
-      <div className="flex-shrink-0 h-12 bg-gray-800 border-t border-gray-700 flex items-center justify-center gap-2">
-        <button
-          onClick={onPlayPause}
-          className="px-3 py-1 bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors"
-        >
-          {isPlaying ? 'Pause' : 'Play'}
-        </button>
-        <span className="text-sm text-gray-400">
-          {formatTime(currentTime)} / {formatTime(duration)}
-        </span>
       </div>
     </div>
   )
