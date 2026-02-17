@@ -1,0 +1,232 @@
+@import "tailwindcss";
+
+/* Custom Scrollbar for Dark Theme */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: #1a1a1a;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #444;
+  border-radius: 5px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #555;
+}
+
+/* Custom timeline and canvas styles that need precise control */
+
+/* Timeline Container Structure */
+.timeline-ruler {
+  height: 30px;
+  width: 100%;
+  background-color: #2a2a2a;
+  border-bottom: 1px solid #333;
+}
+
+.timeline-tracks {
+  height: calc(100% - 30px);
+  overflow: auto;
+  position: relative;
+  /* Custom scrollbar for dark theme */
+  scrollbar-width: thin;
+  scrollbar-color: #444 #1a1a1a;
+}
+
+.timeline-track {
+  display: flex;
+  height: 50px;
+  /* Fixed height for tracks */
+  border-bottom: 1px solid #333;
+  background-color: #1a1a1a;
+}
+
+.timeline-track-header {
+  width: 180px;
+  flex-shrink: 0;
+  background-color: #252525;
+  border-right: 1px solid #333;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px;
+  font-size: 12px;
+  color: #ccc;
+  z-index: 20;
+  /* Keep header above clips when scrolling horizontally if we were doing sticky */
+}
+
+.timeline-track-content {
+  position: relative;
+  height: 100%;
+  flex-grow: 1;
+  overflow: hidden;
+  /* Clips shouldn't bleed out */
+}
+
+/* Clips */
+.timeline-clip {
+  position: absolute;
+  border-radius: 4px;
+  cursor: pointer;
+  user-select: none;
+  transition: box-shadow 150ms ease;
+  height: 36px;
+  top: 7px;
+  background-color: #3b82f6;
+  /* Default Blue */
+  color: white;
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  overflow: hidden;
+  white-space: nowrap;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.timeline-clip--video {
+  background-color: #3b82f6;
+}
+
+.timeline-clip--audio {
+  background-color: #10b981;
+}
+
+/* Green */
+.timeline-clip--text {
+  background-color: #f59e0b;
+}
+
+/* Amber */
+.timeline-clip--image {
+  background-color: #8b5cf6;
+}
+
+/* Purple */
+
+.timeline-clip:hover {
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.5);
+  z-index: 30;
+}
+
+.timeline-clip.selected {
+  box-shadow: 0 0 0 2px #fff;
+  z-index: 40;
+}
+
+.timeline-clip.shift-dragging {
+  box-shadow: 0 0 0 2px #ef4444, 0 2px 8px rgba(239, 68, 68, 0.4);
+  z-index: 50;
+  cursor: grab;
+}
+
+/* Playhead */
+.timeline-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background-color: #ef4444;
+  /* Red-500 */
+  pointer-events: none;
+  z-index: 100;
+  /* Make sure it's clickable area is larger if we want drag? No, pointer-events: none for the line itself usually, 
+     but the handle is draggable. The existing code handles drag on mousedown. 
+     We need pointer-events: auto for the handle if it was separate, but here it is one element.
+     Actually, timeline-ui.ts adds mousedown to playheadElement. So it MUST have pointer-events: auto or similar.
+  */
+  pointer-events: auto;
+  cursor: ew-resize;
+}
+
+.timeline-playhead::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  /* Align to top of timeline */
+  left: -6px;
+  /* Center 14px width */
+  width: 14px;
+  height: 14px;
+  background-color: #ef4444;
+  /* Triangle shape for handle? Or just circle */
+  /* Let's keep the circle for now as per previous css */
+  border-radius: 50%;
+  border: 2px solid white;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
+}
+
+/* Base styles */
+body {
+  background-color: #0f0f0f;
+  color: rgb(243 244 246);
+  overflow: hidden;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+#app {
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background-color: #1a1a1a;
+}
+
+/* 4-Pane Workspace Grid */
+.workspace-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: 2px;
+  background-color: #000;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.workspace-panel {
+  background-color: #1e1e1e;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.workspace-panel-header {
+  height: 32px;
+  background-color: #2a2a2a;
+  border-bottom: 1px solid #3a3a3a;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  font-size: 12px;
+  color: #aaa;
+  font-weight: 500;
+  user-select: none;
+}
+
+/* Snap Line */
+.timeline-snap-line {
+  position: absolute;
+  top: 30px;
+  /* Below ruler */
+  bottom: 0;
+  width: 1px;
+  background-color: #3b82f6;
+  /* Blue-500 */
+  pointer-events: none;
+  z-index: 90;
+  /* Above clips, below playhead (100) */
+  box-shadow: 0 0 2px rgba(59, 130, 246, 0.8);
+}
