@@ -1,21 +1,53 @@
-import { useState } from 'react'
-import type { AppScreen } from '@/types'
+import type { Track, AppScreen } from '@/types'
+import { useUIStore } from '@/stores'
+import { Timeline } from '@movie-editor/components'
 
-function App() {
-  const [screen] = useState<AppScreen>('project-list')
+const sampleTracks: Track[] = [
+  {
+    id: 'track-1',
+    type: 'video',
+    name: 'Video 1',
+    clips: [],
+    muted: false,
+    visible: true,
+  },
+  {
+    id: 'track-2',
+    type: 'audio',
+    name: 'Audio 1',
+    clips: [],
+    muted: false,
+    visible: true,
+  },
+]
+export default function App() {
+  const { screen, setScreen } = useUIStore()
 
   return (
     <div className="h-screen w-screen bg-editor-bg overflow-hidden">
-      {screen === 'project-list' && (
-        <div className="flex items-center justify-center h-full">
-          <div className="text-center">
-            <h1 className="text-3xl font-semibold text-blue-400 mb-4">🎬 Movie Editor</h1>
-            <p className="text-secondary">React + Zustand + FFmpeg.wasm</p>
-          </div>
-        </div>
-      )}
+      <header className="flex items-center justify-between px-4 py-3 bg-gray-800 border-b border-gray-700">
+        <h1 className="text-lg text-white">
+          📦 Movie Editor
+        </h1>
+      {
+        <button
+          onClick={() => setScreen('project-list')}
+          title="Back"
+          className="px-3 py-1 text-sm text-gray-400 hover:text-white transition-colors"
+        >
+          Back
+        </button>
+      </header>
+
+      <div className="flex-1 p-4" style={{ height: 'calc(100vh - 72px)' }}>
+        <Timeline
+          tracks={sampleTracks}
+          duration={60}
+          currentTime={0}
+          zoom={30}
+          isPlaying={false}
+        />
+      </div>
     </div>
   )
 }
-
-export default App

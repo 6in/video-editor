@@ -13,4 +13,10 @@ export type { TrackHeaderProps } from './TrackHeader'
 export { Playhead } from './Playhead'
 export type { PlayheadProps } from './Playhead'
 
-export type { Clip as ClipData, Track } from './types'
+export { Timeline } from './Timeline'
+export type { TimelineProps } from './Timeline'
+
+export type { Track } from './types'
+
+// For backward compatibility
+export type { ClipData } from './types'

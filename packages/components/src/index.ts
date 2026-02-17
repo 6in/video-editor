@@ -7,6 +7,7 @@ export {
   TrackLane,
   TrackHeader,
   Playhead,
+  Timeline,
 } from './timeline'
 export type {
   TimeRulerProps,
@@ -14,8 +15,7 @@ export type {
   TrackLaneProps,
   TrackHeaderProps,
   PlayheadProps,
-  ClipData,
-  Track,
+  TimelineProps,
 } from './timeline'
 
 export { VideoPreview } from './preview'
