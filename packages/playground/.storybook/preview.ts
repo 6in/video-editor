@@ -1,5 +1,8 @@
+import React from 'react'
 import type { Preview } from '@storybook/react'
 import './preview.css'
+
+globalThis.React = React
 
 const preview: Preview = {
   parameters: {
