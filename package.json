@@ -1,0 +1,21 @@
+{
+  "name": "movie-editor",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm --filter @movie-editor/app dev",
+    "build": "pnpm --filter @movie-editor/app build",
+    "lint": "pnpm -r lint",
+    "format": "pnpm -r format",
+    "storybook": "pnpm --filter @movie-editor/playground storybook",
+    "build-storybook": "pnpm --filter @movie-editor/playground build-storybook"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "packageManager": "pnpm@10.20.0"
+}

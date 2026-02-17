@@ -1,0 +1,38 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --editor-bg: #1a1a1a;
+  --editor-surface: #2a2a2a;
+  --editor-elevated: #3a3a3a;
+  --editor-border: #404040;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--editor-bg);
+  color: #e8e8e8;
+  font-family: Inter, system-ui, Avenir, Helvetica, Arial, sans-serif;
+}
+
+.bg-editor-bg {
+  background-color: var(--editor-bg);
+}
+
+.bg-editor-surface {
+  background-color: var(--editor-surface);
+}
+
+.bg-editor-elevated {
+  background-color: var(--editor-elevated);
+}
+
+.border-editor-border {
+  border-color: var(--editor-border);
+}
+
+.text-secondary {
+  color: #a0a0a0;
+}

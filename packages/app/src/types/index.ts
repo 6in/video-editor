@@ -1,0 +1,89 @@
+export interface Project {
+  id: string
+  name: string
+  createdAt: number
+  updatedAt: number
+  mediaFiles: MediaFileInfo[]
+}
+
+export interface MediaFileInfo {
+  id: string
+  name: string
+  type: 'video' | 'audio'
+  durationSec: number
+  width?: number
+  height?: number
+  sizeBytes: number
+}
+
+export interface EditData {
+  projectId: string
+  timeline: Timeline
+}
+
+export interface Timeline {
+  totalDuration: number
+  tracks: Track[]
+  fps: number
+}
+
+export interface Track {
+  id: string
+  type: TrackType
+  name: string
+  clips: Clip[]
+  muted: boolean
+  visible: boolean
+}
+
+export type TrackType = 'video' | 'audio' | 'overlay'
+
+export interface Clip {
+  id: string
+  trackId: string
+  type: ClipType
+  startTime: number
+  duration: number
+  sourceOffset: number
+  sourceFileId: string
+  cutRegions: CutRegion[]
+  properties: ClipProperties
+}
+
+export type ClipType = 'video' | 'audio' | 'text' | 'arrow' | 'rect'
+
+export interface CutRegion {
+  id: string
+  start: number
+  end: number
+}
+
+export interface ClipProperties {
+  text?: string
+  fontSize?: number
+  fontColor?: string
+  fontFamily?: string
+  x1?: number
+  y1?: number
+  x2?: number
+  y2?: number
+  arrowColor?: string
+  arrowWidth?: number
+  x?: number
+  y?: number
+  width?: number
+  height?: number
+  strokeColor?: string
+  strokeWidth?: number
+  fillColor?: string
+  posX?: number
+  posY?: number
+}
+
+export type AppScreen = 'project-list' | 'editor'
+
+export interface ExportProgress {
+  phase: 'loading' | 'processing' | 'complete' | 'error'
+  progress: number
+  message: string
+}
