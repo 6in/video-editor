@@ -20,3 +20,6 @@ export type {
 
 export { VideoPreview } from './preview'
 export type { VideoPreviewProps } from './preview'
+
+export { IconButton, Toolbar, ToolbarGroup, ToolbarSeparator } from './ui'
+export type { IconButtonProps, ToolbarProps, ToolbarGroupProps } from './ui'
