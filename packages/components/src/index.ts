@@ -17,3 +17,6 @@ export type {
   ClipData,
   Track,
 } from './timeline'
+
+export { VideoPreview } from './preview'
+export type { VideoPreviewProps } from './preview'
