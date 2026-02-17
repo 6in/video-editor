@@ -1,2 +1,19 @@
 export { Button } from './Button'
 export type { ButtonProps } from './Button'
+
+export {
+  TimeRuler,
+  Clip,
+  TrackLane,
+  TrackHeader,
+  Playhead,
+} from './timeline'
+export type {
+  TimeRulerProps,
+  ClipProps,
+  TrackLaneProps,
+  TrackHeaderProps,
+  PlayheadProps,
+  ClipData,
+  Track,
+} from './timeline'
