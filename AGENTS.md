@@ -311,7 +311,26 @@ useEffect(() => {
 }, []);
 ```
 
-## Reference
+## Git Workflow
+
+### Branching Policy
+1. Create feature branches for each phase/feature
+2. Develop on feature branch with frequent commits
+3. When feature is complete, create merge request
+4. Review completion → Merge to main
+
+```bash
+# Create feature branch
+git checkout -b phase-3-timeline
+
+# Commits frequently
+git add .
+git commit -m "feat: implement playhead drag"
+
+# Merge to main
+git checkout main
+git merge phase-3-timeline
+```
 
 - Existing prototype: `example/MovieEditor/`
 - Implementation plan: `docs/001-firststep.md`
