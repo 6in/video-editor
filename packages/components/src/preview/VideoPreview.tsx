@@ -1,5 +1,5 @@
+import React, { useRef, useEffect, useState } from 'react'
 import { clsx } from 'clsx'
-import { useRef, useEffect, useState } from 'react'
 
 export interface VideoPreviewProps {
   src?: string
