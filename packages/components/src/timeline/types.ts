@@ -36,6 +36,6 @@ export interface ClipData {
     posX?: number
     posY?: number
   }
+}
 
-// For backward compatibility
 export type Clip = ClipData
