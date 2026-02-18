@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react'
+import { useState } from 'react'
 import { Timeline } from '@movie-editor/components'
 import type { Track } from '@movie-editor/components'
 
@@ -24,36 +25,51 @@ const sampleTracks: Track[] = [
     muted: false,
     visible: true,
   },
-  {
-    id: 'track-3',
-    type: 'overlay',
-    name: 'Overlay 1',
-    clips: [
-      { id: 'clip-4', trackId: 'track-3', type: 'text', startTime: 5, duration: 5, sourceOffset: 0, sourceFileId: '' },
-    ],
-    muted: false,
-    visible: true,
-  },
 ]
+
+function InteractiveTimeline() {
+  const [tracks, setTracks] = useState(sampleTracks)
+  const [selectedClipId, setSelectedClipId] = useState<string | null>(null)
+
+  const handleClipMove = (clipId: string, newStartTime: number) => {
+    setTracks(prev => prev.map(track => ({
+      ...track,
+      clips: track.clips.map(clip => 
+        clip.id === clipId ? { ...clip, startTime: newStartTime } : clip
+      ),
+    })))
+  }
+
+  return (
+    <div className="h-96">
+      <Timeline
+        tracks={tracks}
+        duration={60}
+        currentTime={5}
+        zoom={30}
+        isPlaying={false}
+        selectedClipId={selectedClipId}
+        onClipSelect={setSelectedClipId}
+        onClipMove={handleClipMove}
+      />
+      <div className="p-2 text-sm text-gray-500 bg-gray-800">
+        Click and drag clips to move them
+      </div>
+    </div>
+  )
+}
 
 const meta = {
   title: 'Timeline/Timeline',
   component: Timeline,
   parameters: { layout: 'fullscreen' },
-  tags: ['autodocs'],
 } satisfies Meta<typeof Timeline>
 
 export default meta
-type Story = StoryObj<typeof meta>
+type Story = StoryObj<typeof Timeline>
 
 export const Default: Story = {
-  args: {
-    tracks: sampleTracks,
-    duration: 60,
-    currentTime: 5,
-    zoom: 30,
-    isPlaying: false,
-  },
+  render: () => <InteractiveTimeline />,
 }
 
 export const WithSelection: Story = {
@@ -64,16 +80,6 @@ export const WithSelection: Story = {
     zoom: 30,
     isPlaying: false,
     selectedClipId: 'clip-1',
-  },
-}
-
-export const HighZoom: Story = {
-  args: {
-    tracks: sampleTracks,
-    duration: 30,
-    currentTime: 10,
-    zoom: 100,
-    isPlaying: false,
   },
 }
 

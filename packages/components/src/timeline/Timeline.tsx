@@ -1,7 +1,7 @@
 import { clsx } from 'clsx'
-import { useRef, useState } from 'react'
+import { useRef, useState, useEffect } from 'react'
 import { TimeRuler } from './TimeRuler'
-import type { Track } from './types'
+import type { Track, ClipData } from './types'
 
 export interface TimelineProps {
   tracks: Track[]
@@ -12,6 +12,7 @@ export interface TimelineProps {
   selectedClipId?: string | null
   onPlayPause?: () => void
   onClipSelect?: (clipId: string | null) => void
+  onClipMove?: (clipId: string, newStartTime: number) => void
 }
 
 export function Timeline({
@@ -23,9 +24,15 @@ export function Timeline({
   selectedClipId,
   onPlayPause,
   onClipSelect,
+  onClipMove,
 }: TimelineProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const [scrollLeft, setScrollLeft] = useState(0)
+  const [dragState, setDragState] = useState<{
+    clipId: string
+    startX: number
+    originalStartTime: number
+  } | null>(null)
 
   const handleScroll = () => {
     if (containerRef.current) {
@@ -33,8 +40,50 @@ export function Timeline({
     }
   }
 
+  const handleClipMouseDown = (e: React.MouseEvent, clip: ClipData) => {
+    e.stopPropagation()
+    onClipSelect?.(clip.id)
+    
+    setDragState({
+      clipId: clip.id,
+      startX: e.clientX,
+      originalStartTime: clip.startTime,
+    })
+  }
+
+  useEffect(() => {
+    if (!dragState) return
+
+    const handleMouseMove = (_e: MouseEvent) => {
+      // Visual feedback only - actual update on mouse up
+    }
+
+    const handleMouseUp = (e: MouseEvent) => {
+      if (dragState) {
+        const deltaX = e.clientX - dragState.startX
+        const deltaTime = deltaX / zoom
+        const newStartTime = Math.max(0, dragState.originalStartTime + deltaTime)
+        
+        if (Math.abs(deltaTime) > 0.1) {
+          onClipMove?.(dragState.clipId, newStartTime)
+        }
+      }
+      setDragState(null)
+    }
+
+    document.addEventListener('mousemove', handleMouseMove)
+    document.addEventListener('mouseup', handleMouseUp)
+    
+    return () => {
+      document.removeEventListener('mousemove', handleMouseMove)
+      document.removeEventListener('mouseup', handleMouseUp)
+    }
+  }, [dragState, zoom, onClipMove])
+
   const handleTrackClick = () => {
-    onClipSelect?.(null)
+    if (!dragState) {
+      onClipSelect?.(null)
+    }
   }
 
   return (
@@ -74,18 +123,16 @@ export function Timeline({
                   <div
                     key={clip.id}
                     className={clsx(
-                      'absolute top-1 bottom-1 rounded cursor-pointer',
-                      clip.id === selectedClipId && 'ring-2 ring-white'
+                      'absolute top-1 bottom-1 rounded cursor-grab active:cursor-grabbing',
+                      clip.id === selectedClipId && 'ring-2 ring-white',
+                      dragState?.clipId === clip.id && 'opacity-70'
                     )}
                     style={{
                       left: clip.startTime * zoom,
                       width: clip.duration * zoom,
                       backgroundColor: getClipColor(clip.type),
                     }}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      onClipSelect?.(clip.id)
-                    }}
+                    onMouseDown={(e) => handleClipMouseDown(e, clip)}
                   >
                     <span className="text-xs text-white px-1 truncate block leading-10">
                       {clip.type}
