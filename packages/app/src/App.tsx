@@ -1,34 +1,237 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import { useProjectStore } from './stores/projectStore'
+import { useTimelineStore } from './stores/timelineStore'
 import { ProjectList } from './components/ProjectList'
-import { ScreenRecorder } from './components/ScreenRecorder'
 import { CanvasPreview } from './components/CanvasPreview'
 import { OverlayEditor } from './components/OverlayEditor'
 import { ExportButton } from './components/ExportButton'
+import { Timeline } from '@movie-editor/components'
 import { videoManager } from './lib/video-manager'
-import { type RecordingResult } from './lib/recorder'
+import { Recorder, type RecordingResult, type AudioDevice, formatRecordTime } from './lib/recorder'
+import { 
+  loadEditData, saveEditData, saveRecordingBlob, loadRecordingBlob 
+} from './lib/storage/project-store'
 import type { Overlay } from './components/OverlayEditor/types'
-import { ArrowLeft, Save } from 'lucide-react'
+import type { OverlayData, EditData, CutRegion, ClipProperties } from './types'
+import type { Track, ClipData } from '@movie-editor/components'
+import { 
+  ArrowLeft, Save, Video, Circle, Trash2, 
+  Play, Pause, ChevronsLeft, ChevronsRight, GripHorizontal, Mic
+} from 'lucide-react'
+
+const MIN_TIMELINE_HEIGHT = 150
+const MAX_TIMELINE_HEIGHT = 500
+const DEFAULT_TIMELINE_HEIGHT = 360
 
 function Editor() {
   const { currentProject, closeProject } = useProjectStore()
+  const { 
+    timeline, 
+    currentTime, 
+    isPlaying, 
+    selectedClipId,
+    setCurrentTime, 
+    setIsPlaying,
+    selectClip,
+    addTrack,
+    addClip,
+    updateClip,
+    getTracks,
+    resetTimeline,
+  } = useTimelineStore()
+  
   const [recording, setRecording] = useState<RecordingResult | null>(null)
   const [videoId, setVideoId] = useState<string | null>(null)
   const [overlays, setOverlays] = useState<Overlay[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [isPlaying, setIsPlaying] = useState(false)
-  const [currentTime, setCurrentTime] = useState(0)
   const [isSaving, setIsSaving] = useState(false)
+  const [isLoading, setIsLoading] = useState(true)
+  const [isRecording, setIsRecording] = useState(false)
+  const [timelineHeight, setTimelineHeight] = useState(DEFAULT_TIMELINE_HEIGHT)
+  const loadedProjectIdRef = useRef<string | null>(null)
+  const [audioDevices, setAudioDevices] = useState<AudioDevice[]>([])
+  const [selectedAudioDeviceId, setSelectedAudioDeviceId] = useState<string>('')
+  const [recordingStream, setRecordingStream] = useState<MediaStream | null>(null)
+  const [recordingTime, setRecordingTime] = useState(0)
+  const [recorder] = useState(() => new Recorder({
+    onStateChange: (state) => {
+      if (state === 'recording') {
+        console.log('🎙️ Recording started')
+      } else {
+        console.log('🛑 Recording stopped')
+        setRecordingStream(null)
+        setRecordingTime(0)
+      }
+      setIsRecording(state === 'recording')
+    },
+    onTimeUpdate: setRecordingTime,
+    onError: (error) => {
+      console.error('🔴 Recording error:', error.message)
+      if (error.message.includes('display-surface') || error.message.includes('Permission')) {
+        // Display surface or permission error, handle gracefully
+        setRecordingStream(null)
+        setIsRecording(false)
+      }
+    },
+  }))
 
   const width = 640
   const height = 360
+  const fps = 30
+  const zoom = 50
 
-  const handleRecordingComplete = async (result: RecordingResult & { fileName: string }) => {
-    setRecording(result)
-    const id = `recording-${Date.now()}`
-    await videoManager.loadVideo(id, result.blob)
-    setVideoId(id)
-  }
+  const loadProjectData = useCallback(async () => {
+    if (!currentProject) return
+    if (loadedProjectIdRef.current === currentProject.id) return
+    
+    loadedProjectIdRef.current = currentProject.id
+    setIsLoading(true)
+    resetTimeline()
+    try {
+      const editData = await loadEditData(currentProject.id)
+      
+      // Debug: Save loaded data to localStorage for comparison
+      localStorage.setItem('loadData', JSON.stringify(editData, null, 2))
+      console.log('📂 Loaded data saved to localStorage as "loadData"')
+      
+      console.log('📂 Loaded editData:', {
+        projectId: editData.projectId,
+        numberOfTracks: editData.timeline.tracks.length,
+        numberOfOverlays: editData.overlays.length,
+        videoDuration: editData.videoDuration,
+        timelineDuration: editData.timeline.totalDuration
+      })
+      
+      if (editData.overlays && editData.overlays.length > 0) {
+        setOverlays(editData.overlays as Overlay[])
+        console.log('🎨 Restored overlays:', editData.overlays.length)
+      }
+      
+      if (editData.timeline.tracks.length > 0) {
+        console.log('🎵 Restoring timeline tracks:', editData.timeline.tracks.length)
+        
+        // First, add all tracks
+        editData.timeline.tracks.forEach(track => {
+          console.log(`📍 Adding track: ${track.name} (${track.type}) with ${track.clips.length} clips`)
+          addTrack({
+            type: track.type,
+            name: track.name,
+            muted: track.muted,
+            visible: track.visible,
+            clips: [],
+          })
+        })
+        
+        // Then add all clips to the restored tracks
+        // Wait a bit for tracks to be fully created
+        setTimeout(() => {
+          const currentTracks = getTracks()
+          editData.timeline.tracks.forEach((originalTrack) => {
+            const currentTrack = currentTracks.find(t => t.name === originalTrack.name)
+            if (currentTrack) {
+              originalTrack.clips.forEach(clip => {
+                console.log('🎬 Re-adding clip:', { 
+                  id: clip.id,
+                  trackId: currentTrack.id,
+                  type: clip.type, 
+                  startTime: clip.startTime, 
+                  duration: clip.duration, 
+                  sourceFileId: clip.sourceFileId
+                })
+                
+                // Add clip with the current track's ID
+                addClip(currentTrack.id, {
+                  trackId: currentTrack.id,
+                  type: clip.type,
+                  startTime: clip.startTime,
+                  duration: clip.duration,
+                  sourceOffset: clip.sourceOffset,
+                  sourceFileId: clip.sourceFileId,
+                  cutRegions: clip.cutRegions || [],
+                  properties: clip.properties || {},
+                })
+              })
+            }
+          })
+          
+          // Final check
+          const finalTracks = getTracks()
+          console.log('🎯 Final check - all tracks in store:', {
+            totalTracks: finalTracks.length,
+            totalClips: finalTracks.reduce((sum, t) => sum + t.clips.length, 0),
+            tracks: finalTracks.map(t => ({ 
+              name: t.name, 
+              clipCount: t.clips.length, 
+              clips: t.clips.map(c => ({ id: c.id, startTime: c.startTime }))
+            }))
+          })
+        }, 100)
+      } else {
+        console.log('🆕 Creating default tracks...')
+        addTrack({ type: 'video', name: 'Video 1', muted: false, visible: true, clips: [] })
+        addTrack({ type: 'audio', name: 'Audio 1', muted: false, visible: true, clips: [] })
+        addTrack({ type: 'overlay', name: 'Overlay 1', muted: false, visible: true, clips: [] })
+        addTrack({ type: 'overlay', name: 'Overlay 2', muted: false, visible: true, clips: [] })
+        addTrack({ type: 'overlay', name: 'Overlay 3', muted: false, visible: true, clips: [] })
+        addTrack({ type: 'overlay', name: 'Overlay 4', muted: false, visible: true, clips: [] })
+      }
+      
+      const blob = await loadRecordingBlob(currentProject.id)
+      if (blob) {
+        const id = `project-${currentProject.id}-recording`
+        console.log('📹 Loading recording blob into video:', { blobSize: blob.size })
+        await videoManager.loadVideo(id, blob)
+        setVideoId(id)
+        setRecording({ blob, duration: editData.videoDuration || 0 })
+        console.log('✅ Video and recording restored')
+      } else {
+        console.log('⚠️ No recording blob found for this project')
+      }
+    } catch (error) {
+      console.error('Failed to load project data:', error)
+    } finally {
+      setIsLoading(false)
+    }
+  }, [currentProject, addTrack, addClip, resetTimeline])
+
+useEffect(() => {
+    console.log('🎤 Loading audio devices...')
+    Recorder.getAudioDevices().then(devices => {
+      console.log('🎤 Available audio devices:', devices.length)
+      setAudioDevices(devices)
+      if (devices.length > 0 && !selectedAudioDeviceId) {
+        console.log('🎤 Selecting first audio device:', devices[0].label)
+        setSelectedAudioDeviceId(devices[0].deviceId)
+      }
+    })
+  }, [selectedAudioDeviceId])
+
+  useEffect(() => {
+    console.log('🏗️ Editor component mounted, loading project data...')
+    loadProjectData()
+  }, [loadProjectData])
+
+  useEffect(() => {
+    const tracks = getTracks()
+    console.log('🎭 Timeline state update - Current tracks in Zustand:', {
+      totalTracks: tracks.length,
+      videoTracks: tracks.filter(t => t.type === 'video'),
+      tracksWithClips: tracks.map(t => ({ name: t.name, clipCount: t.clips.length }))
+    })
+  }, [timeline.tracks, getTracks])
+
+  useEffect(() => {
+    if (!currentProject) return
+    console.log('🗂️ Loading OPFS recording for project:', currentProject.id)
+    
+    loadRecordingBlob(currentProject.id).then(blob => {
+      if (blob) {
+        console.log('📹 Found existing recording blob:', { size: blob.size, type: blob.type })
+      } else {
+        console.log('📹 No existing recording found')
+      }
+    })
+  }, [currentProject])
 
   const handleOverlayUpdate = (id: string, updates: Partial<Overlay>) => {
     setOverlays(prev => prev.map(o => o.id === id ? { ...o, ...updates } : o))
@@ -46,88 +249,590 @@ function Editor() {
         ? { strokeColor: '#ff0000', strokeWidth: 3, fillColor: 'rgba(255,0,0,0.2)', borderRadius: 8 }
         : type === 'arrow'
         ? { x1: 0, y1: 0, x2: 150, y2: 80, arrowColor: '#ffff00', arrowWidth: 4 }
-        : { text: 'New Text', fontSize: 24, fontColor: '#ffffff' },
+        : { text: 'Text', fontSize: 24, fontColor: '#ffffff' },
     }
     setOverlays(prev => [...prev, newOverlay])
   }
 
+  const deleteSelectedOverlay = () => {
+    if (selectedId) {
+      setOverlays(prev => prev.filter(o => o.id !== selectedId))
+      setSelectedId(null)
+    }
+  }
+
   const handleSave = async () => {
+    if (!currentProject) return
+    
+    console.log('🎬 handleSave started for project:', currentProject.id)
     setIsSaving(true)
-    await new Promise(resolve => setTimeout(resolve, 500))
-    setIsSaving(false)
+    try {
+      // Get current timeline data first
+      const currentTimeline = getTracks()
+      console.log('💾 Getting current timeline before save:', {
+        totalTracks: currentTimeline.length,
+        videoTracks: currentTimeline.filter(t => t.type === 'video'),
+        totalClips: currentTimeline.reduce((sum, t) => sum + t.clips.length, 0),
+        clipsWithId: currentTimeline.map(t => ({
+          name: t.name,
+          clipCount: t.clips.length,
+          clips: t.clips.map(c => ({ 
+            id: c.id, 
+            trackId: c.trackId, 
+            type: c.type, 
+            startTime: c.startTime, 
+            duration: c.duration, 
+            sourceFileId: c.sourceFileId,
+            cutRegions: c.cutRegions,
+            properties: c.properties 
+          }))
+        }))
+      })
+      
+      const overlayData: OverlayData[] = overlays.map(o => ({
+        id: o.id,
+        type: o.type as 'rect' | 'arrow' | 'text',
+        x: o.x,
+        y: o.y,
+        width: o.width,
+        height: o.height,
+        properties: o.properties,
+      }))
+      
+      const editData = {
+        projectId: currentProject.id,
+        timeline: {
+          totalDuration: timeline.totalDuration,
+          tracks: currentTimeline,
+          fps: timeline.fps,
+        },
+        overlays: overlayData,
+        videoDuration: recording?.duration,
+      }
+      
+      console.log('💾 About to save editData:', {
+        projectId: editData.projectId,
+        numberOfTracks: editData.timeline.tracks.length,
+        trackDetails: editData.timeline.tracks.map(t => ({
+          name: t.name,
+          type: t.type,
+          clipCount: t.clips.length,
+          clips: t.clips.map(c => ({ id: c.id, type: c.type, startTime: c.startTime }))
+        })),
+        numberOfOverlays: editData.overlays.length,
+        videoDuration: editData.videoDuration
+      })
+      
+      await saveEditData(currentProject.id, editData)
+      console.log('✅ saveEditData completed')
+      
+      // Debug: Save to localStorage for comparison
+      try {
+        const saveDataStr = JSON.stringify(editData, (key, value) => {
+          if (typeof value === 'object' && value !== null) {
+            if (value.constructor === Object || Array.isArray(value)) {
+              return value
+            }
+            return '[Object]'
+          }
+          return value
+        }, 2)
+        localStorage.setItem('saveData', saveDataStr)
+        console.log('💾 Saved data to localStorage as "saveData"', {
+          size: saveDataStr.length,
+          preview: saveDataStr.substring(0, 200) + '...'
+        })
+      } catch (e) {
+        console.error('❌ Failed to save to localStorage:', e)
+      }
+      
+      if (recording?.blob) {
+        await saveRecordingBlob(currentProject.id, recording.blob)
+      }
+    } catch (error) {
+      console.error('Failed to save project:', error)
+      alert('保存に失敗しました')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const handleRewindToStart = () => {
+    setCurrentTime(0)
+    setIsPlaying(false)
+  }
+
+  const handlePrevFrame = () => {
+    setCurrentTime(Math.max(0, currentTime - 1/fps))
+  }
+
+  const handleNextFrame = () => {
+    setCurrentTime(currentTime + 1/fps)
+  }
+
+  const handleTogglePlay = () => {
+    setIsPlaying(!isPlaying)
+  }
+
+  const handleStartRecording = async () => {
+    try {
+      console.log('🎙️ Starting recording with audio device:', selectedAudioDeviceId)
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { displaySurface: 'monitor' } as MediaTrackConstraints,
+        audio: true,
+      })
+      
+      // Handle stream end (user stops sharing)
+      stream.getVideoTracks()[0].onended = () => {
+        console.log('🖥️ Display sharing ended by user')
+        setRecordingStream(null)
+        setIsRecording(false)
+        setRecordingTime(0)
+      }
+      
+      setRecordingStream(stream)
+      await recorder.start(selectedAudioDeviceId)
+    } catch (error) {
+      console.error('🔴 Recording failed:', error)
+      setRecordingStream(null)
+      setIsRecording(false)
+      setRecordingTime(0)
+      
+      if (error instanceof Error && error.name === 'NotAllowedError') {
+        alert('画面共有が許可されていません')
+      } else {
+        alert('録画の開始に失敗しました')
+      }
+    }
+  }
+
+  const handleStopRecording = async () => {
+    if (!currentProject) return
+    
+    console.log('🎬 handleStopRecording started')
+    
+    try {
+      const result = await recorder.stop()
+      console.log('📹 Recording stopped:', {
+        blobSize: result.blob.size,
+        duration: result.duration,
+        mimeType: result.blob.type
+      })
+      
+      setRecording(result)
+      
+      const id = `project-${currentProject.id}-recording`
+      console.log('🔧 Loading video with ID:', id)
+      
+      await videoManager.loadVideo(id, result.blob)
+      console.log('✅ Video loaded successfully')
+      
+      setVideoId(id)
+      console.log('📼 Video ID set:', id)
+      
+      // Check loaded video
+      const video = videoManager.getVideo(id)
+      console.log('🎥 Video element:', {
+        src: video?.src,
+        duration: video?.duration,
+        videoWidth: video?.videoWidth,
+        videoHeight: video?.videoHeight,
+        readyState: video?.readyState
+      })
+      
+      const tracks = getTracks()
+      console.log('🎵 Available tracks:', tracks.map(t => ({ id: t.id, type: t.type, name: t.name })))
+      
+      const videoTrack = tracks.find(t => t.type === 'video')
+      if (videoTrack) {
+        console.log('🎬 Adding clip to video track:', videoTrack.name)
+        addClip(videoTrack.id, {
+          trackId: videoTrack.id,
+          type: 'video',
+          startTime: 0,
+          duration: result.duration,
+          sourceOffset: 0,
+          sourceFileId: id,
+          cutRegions: [],
+          properties: {},
+        })
+        console.log('✅ Clip added to timeline')
+      } else {
+        console.warn('⚠️ No video track found!')
+      }
+    } catch (error) {
+      console.error('Failed to handle recording:', error)
+      alert('録画の処理に失敗しました')
+    }
+  }
+
+  const handleTimelineResizeStart = useCallback((e: React.MouseEvent) => {
+    e.preventDefault()
+    
+    const startY = e.clientY
+    const startHeight = timelineHeight
+    
+    const handleMouseMove = (moveEvent: MouseEvent) => {
+      const deltaY = startY - moveEvent.clientY
+      const newHeight = Math.min(MAX_TIMELINE_HEIGHT, Math.max(MIN_TIMELINE_HEIGHT, startHeight + deltaY))
+      setTimelineHeight(newHeight)
+    }
+    
+    const handleMouseUp = () => {
+      document.removeEventListener('mousemove', handleMouseMove)
+      document.removeEventListener('mouseup', handleMouseUp)
+    }
+    
+    document.addEventListener('mousemove', handleMouseMove)
+    document.addEventListener('mouseup', handleMouseUp)
+  }, [timelineHeight])
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
+      
+      switch (e.code) {
+        case 'Space':
+          e.preventDefault()
+          setIsPlaying(!isPlaying)
+          break
+        case 'Delete':
+        case 'Backspace':
+          e.preventDefault()
+          if (selectedId) {
+            setOverlays(prev => prev.filter(o => o.id !== selectedId))
+            setSelectedId(null)
+          }
+          break
+        case 'ArrowLeft':
+          e.preventDefault()
+          setCurrentTime(Math.max(0, currentTime - 1/fps))
+          break
+        case 'ArrowRight':
+          e.preventDefault()
+          setCurrentTime(currentTime + 1/fps)
+          break
+      }
+    }
+    
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [selectedId, fps, isPlaying, currentTime])
+
+  const formatTime = (seconds: number) => {
+    const m = Math.floor(seconds / 60)
+    const s = Math.floor(seconds % 60)
+    return `${m}:${String(s).padStart(2, '0')}`
+  }
+
+  const timelineTracks: Track[] = timeline.tracks.map(track => ({
+    id: track.id,
+    type: track.type,
+    name: track.name,
+    muted: track.muted,
+    visible: track.visible,
+    clips: track.clips.map(clip => ({
+      id: clip.id,
+      trackId: clip.trackId,
+      type: clip.type,
+      startTime: clip.startTime,
+      duration: clip.duration,
+      sourceOffset: clip.sourceOffset,
+      sourceFileId: clip.sourceFileId,
+      properties: clip.properties,
+    })) as ClipData[],
+  }))
+
+  console.log('🎬 Timeline tracks for Timeline component:', {
+    totalTracks: timelineTracks.length,
+    videoTracks: timelineTracks.filter(t => t.type === 'video'),
+    totalClips: timelineTracks.reduce((sum, t) => sum + t.clips.length, 0),
+    clipsByType: timelineTracks.map(t => ({ 
+      name: t.name, 
+      clipCount: t.clips.length,
+      clips: t.clips.map(c => ({ id: c.id, type: c.type, startTime: c.startTime, duration: c.duration }))
+    }))
+  })
+
+  const clipDurations = timeline.tracks.flatMap((t: { clips: { startTime: number; duration: number }[] }) => 
+    t.clips.map((c: { startTime: number; duration: number }) => c.startTime + c.duration)
+  )
+  const duration = Math.max(
+    timeline.totalDuration,
+    recording?.duration || 0,
+    ...clipDurations
+  )
+
+  if (isLoading) {
+    return (
+      <div className="h-screen flex items-center justify-center bg-gray-900">
+        <span className="text-gray-400">読み込み中...</span>
+      </div>
+    )
   }
 
   return (
-    <div className="min-h-screen bg-gray-900 flex flex-col">
-      <header className="bg-gray-800 border-b border-gray-700 px-4 py-3 flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <button
-            onClick={closeProject}
-            className="flex items-center gap-2 text-gray-400 hover:text-white transition-colors"
-          >
-            <ArrowLeft className="w-5 h-5" />
-            戻る
-          </button>
-          <h1 className="text-lg font-medium text-white">{currentProject?.name}</h1>
-        </div>
+    <div className="h-screen flex flex-col bg-gray-900 overflow-hidden">
+      <header className="h-14 bg-gray-800 border-b border-gray-700 flex items-center px-4 gap-4 flex-shrink-0">
+        <button
+          onClick={closeProject}
+          className="flex items-center gap-2 px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded text-sm"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          一覧
+        </button>
+        <h1 className="text-lg font-semibold text-blue-400">{currentProject?.name}</h1>
+        <div className="flex-1" />
         <button
           onClick={handleSave}
           disabled={isSaving}
-          className="flex items-center gap-2 px-3 py-1.5 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
+          className="flex items-center gap-2 px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded text-sm"
         >
           <Save className="w-4 h-4" />
           {isSaving ? '保存中...' : '保存'}
         </button>
+        <button
+          onClick={() => {
+            console.log('🧪 localStorage check:', {
+              saveData: !!localStorage.getItem('saveData'),
+              loadData: !!localStorage.getItem('loadData'),
+              saveDataSize: localStorage.getItem('saveData')?.length,
+              loadDataSize: localStorage.getItem('loadData')?.length
+            })
+          }}
+          className="flex items-center gap-2 px-3 py-1.5 bg-purple-700 hover:bg-purple-600 text-gray-300 rounded text-sm"
+        >
+          Check Storage
+        </button>
+        <button
+          className="flex items-center gap-2 px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded text-sm"
+        >
+          <Video className="w-4 h-4" />
+          動画追加
+        </button>
+        
+        {/* Audio Device Selection */}
+        {audioDevices.length > 0 && (
+          <div className="flex items-center gap-2">
+            <Mic className="w-4 h-4 text-gray-400" />
+            <select
+              value={selectedAudioDeviceId}
+              onChange={(e) => setSelectedAudioDeviceId(e.target.value)}
+              className="bg-gray-700 text-gray-300 text-sm px-2 py-1 rounded border border-gray-600 focus:border-blue-500 outline-none"
+            >
+              {audioDevices.map((device) => (
+                <option key={device.deviceId} value={device.deviceId}>
+                  {device.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        
+        {/* Recording Button */}
+        {isRecording ? (
+          <button
+            onClick={handleStopRecording}
+            className="flex items-center gap-2 px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded text-sm animate-pulse"
+          >
+            <Circle className="w-4 h-4 fill-current" />
+            {formatRecordTime(recordingTime)}
+          </button>
+        ) : (
+          <button
+            onClick={handleStartRecording}
+            className="flex items-center gap-2 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm"
+          >
+            <Circle className="w-4 h-4" />
+            録画
+          </button>
+        )}
       </header>
 
-      <div className="flex-1 p-4 overflow-auto">
-        <div className="max-w-4xl mx-auto">
-          <div className="mb-4">
-            <ScreenRecorder
-              projectId={currentProject?.id || 'default'}
-              onRecordingComplete={handleRecordingComplete}
-            />
+      <div className="flex-1 flex flex-col min-h-0">
+        <div className="flex-1 bg-black relative overflow-hidden flex flex-col min-h-0">
+<div className="flex-1 flex items-center justify-center overflow-hidden">
+          {(() => {
+            if (videoId || recordingStream) {
+              return (
+                <div className="relative" style={{ width, height }}>
+                  {videoId ? (
+                    <>
+                      {console.log('🎬 Rendering CanvasPreview with videoId:', videoId)}
+                      <CanvasPreview
+                        videoId={videoId}
+                        currentTime={currentTime}
+                        isPlaying={isPlaying}
+                        width={width}
+                        height={height}
+                        onTimeUpdate={(time) => {
+                          console.log('⏰ Time update:', time)
+                          setCurrentTime(time)
+                        }}
+                        onEnded={() => {
+                          console.log('🏁 Video ended')
+                          setIsPlaying(false)
+                        }}
+                      />
+                    </>
+                  ) : recordingStream ? (
+                    <div className="relative" style={{ width, height }}>
+                      <video
+                        ref={(video) => {
+                          if (video && recordingStream && video.srcObject !== recordingStream) {
+                            video.srcObject = recordingStream
+                            video.play().catch(console.error)
+                          }
+                        }}
+                        autoPlay
+                        muted
+                        playsInline
+                        width={width}
+                        height={height}
+                        className="bg-black rounded-lg"
+                      />
+                      <div className="absolute top-4 left-4 bg-red-600 text-white px-3 py-1 rounded text-sm animate-pulse">
+                        録画中 {formatRecordTime(recordingTime)}
+                      </div>
+                    </div>
+                  ) : null}
+                  
+                  {videoId && (
+                    <OverlayEditor
+                      overlays={overlays}
+                      selectedId={selectedId}
+                      width={width}
+                      height={height}
+                      onSelect={setSelectedId}
+                      onUpdate={handleOverlayUpdate}
+                    />
+                  )}
+                </div>
+              )
+            }
+            return (
+              <div className="text-gray-500 text-center">
+                <Video className="w-16 h-16 mx-auto mb-4 opacity-50" />
+                <p>録画を開始してください</p>
+              </div>
+            )
+          })()}
+        </div>
+
+          <div className="h-10 border-t border-gray-700 bg-gray-800 flex items-center justify-center gap-2 flex-shrink-0">
+            <button
+              onClick={handleRewindToStart}
+              className="w-8 h-8 flex items-center justify-center hover:bg-white/10 rounded text-white"
+              title="先頭に戻る"
+            >
+              <ChevronsLeft className="w-5 h-5" />
+            </button>
+            <button
+              onClick={handlePrevFrame}
+              className="w-8 h-8 flex items-center justify-center hover:bg-white/10 rounded text-white"
+              title="前フレーム"
+            >
+              <ChevronsRight className="w-5 h-5 rotate-180" />
+            </button>
+            <button
+              onClick={handleTogglePlay}
+              className="w-10 h-10 flex items-center justify-center hover:bg-white/10 rounded text-white"
+              title="再生/停止"
+            >
+              <div onClick={(e) => {
+                console.log('🎮 Play button clicked in component:', isPlaying)
+                if (videoId) {
+                  const video = videoManager.getVideo(videoId)
+                  console.log('📹 Video state when clicking play:', {
+                    currentIsPlaying: isPlaying,
+                    videoId: videoId,
+                    videoCurrentTime: video?.currentTime,
+                    videoDuration: video?.duration,
+                    videoReadyState: video?.readyState,
+                    videoPaused: video?.paused,
+                    videoEnded: video?.ended
+                  })
+                }
+              }} style={{display: 'none'}} />
+              {isPlaying ? <Pause className="w-6 h-6" /> : <Play className="w-6 h-6" />}
+            </button>
+            <button
+              onClick={handleNextFrame}
+              className="w-8 h-8 flex items-center justify-center hover:bg-white/10 rounded text-white"
+              title="次フレーム"
+            >
+              <ChevronsRight className="w-5 h-5" />
+            </button>
+            <span className="text-white text-sm ml-4 font-mono">
+              {formatTime(currentTime)}
+            </span>
           </div>
+        </div>
 
-          {videoId && (
-            <>
-              <div className="flex gap-2 mb-4">
-                <button onClick={() => addOverlay('rect')} className="px-3 py-1 bg-red-600 text-white rounded text-sm">+ 矩形</button>
-                <button onClick={() => addOverlay('arrow')} className="px-3 py-1 bg-yellow-600 text-white rounded text-sm">+ 矢印</button>
-                <button onClick={() => addOverlay('text')} className="px-3 py-1 bg-blue-600 text-white rounded text-sm">+ テキスト</button>
-                <button onClick={() => setIsPlaying(!isPlaying)} className="px-3 py-1 bg-gray-600 text-white rounded text-sm">
-                  {isPlaying ? '停止' : '再生'}
-                </button>
-              </div>
-
-              <div className="relative bg-black rounded-lg overflow-hidden mb-4" style={{ width, height }}>
-                <CanvasPreview
-                  videoId={videoId}
-                  currentTime={currentTime}
-                  isPlaying={isPlaying}
-                  width={width}
-                  height={height}
-                  onTimeUpdate={setCurrentTime}
-                  onEnded={() => setIsPlaying(false)}
-                />
-                <OverlayEditor
-                  overlays={overlays}
-                  selectedId={selectedId}
-                  width={width}
-                  height={height}
-                  onSelect={setSelectedId}
-                  onUpdate={handleOverlayUpdate}
-                />
-              </div>
-
-              <ExportButton
-                videoBlob={recording?.blob || null}
-                overlays={overlays}
-                duration={recording?.duration || 0}
-              />
-            </>
+        <div className="h-14 bg-gray-800 border-y border-gray-700 flex items-center px-4 gap-2 flex-shrink-0">
+          <button
+            onClick={() => addOverlay('text')}
+            className="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded text-sm"
+          >
+            T テキスト
+          </button>
+          <button
+            onClick={() => addOverlay('arrow')}
+            className="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded text-sm"
+          >
+            ↗ 矢印
+          </button>
+          <button
+            onClick={() => addOverlay('rect')}
+            className="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded text-sm"
+          >
+            □ 矩形
+          </button>
+          <div className="w-px h-6 bg-gray-600 mx-2" />
+          <button
+            onClick={deleteSelectedOverlay}
+            disabled={!selectedId}
+            className="px-3 py-1.5 bg-gray-700 hover:bg-red-900/50 text-red-300 rounded text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            <Trash2 className="w-4 h-4 inline mr-1" />
+            削除
+          </button>
+          <div className="flex-1" />
+          {recording?.blob && (
+            <ExportButton
+              videoBlob={recording?.blob || null}
+              overlays={overlays}
+              duration={recording?.duration || 0}
+            />
           )}
         </div>
+      </div>
+
+      <div 
+        className="h-6 bg-gray-700 cursor-row-resize flex items-center justify-center hover:bg-gray-600 transition-colors"
+        onMouseDown={handleTimelineResizeStart}
+      >
+        <GripHorizontal className="w-6 h-4 text-gray-400" />
+      </div>
+
+      <div style={{ height: timelineHeight }} className="flex-shrink-0">
+        <Timeline
+          tracks={timelineTracks}
+          duration={duration || 10}
+          currentTime={currentTime}
+          zoom={zoom}
+          isPlaying={isPlaying}
+          selectedClipId={selectedClipId}
+          onPlayPause={handleTogglePlay}
+          onClipSelect={selectClip}
+          onTimeChange={setCurrentTime}
+          onClipMove={(clipId, newStartTime, newTrackId) => {
+            updateClip(clipId, { startTime: newStartTime, trackId: newTrackId || undefined })
+          }}
+          onClipTrim={(clipId, newStartTime, newDuration) => {
+            updateClip(clipId, { startTime: newStartTime, duration: newDuration })
+          }}
+        />
       </div>
     </div>
   )

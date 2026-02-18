@@ -21,6 +21,8 @@ interface TimelineState {
   updateClip: (clipId: string, updates: Partial<Clip>) => void
   removeClip: (clipId: string) => void
 
+  resetTimeline: () => void
+
   getClip: (clipId: string) => Clip | undefined
   getTrack: (trackId: string) => Track | undefined
   getTracks: () => Track[]
@@ -100,6 +102,17 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
       },
     }))
   },
+
+  resetTimeline: () => set({
+    timeline: {
+      totalDuration: 0,
+      tracks: [],
+      fps: 30,
+    },
+    currentTime: 0,
+    selectedClipId: null,
+    isPlaying: false,
+  }),
 
   getClip: (clipId) => {
     const state = get()

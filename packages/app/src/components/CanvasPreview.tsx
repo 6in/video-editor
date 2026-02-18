@@ -21,17 +21,20 @@ export function CanvasPreview({
   onEnded,
 }: CanvasPreviewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const animationRef = useRef<number>()
+  const animationRef = useRef<number | undefined>(undefined)
   const lastTimeRef = useRef<number>(0)
+  const isInitialLoadRef = useRef(false)
 
-  const renderFrame = useCallback(() => {
+  const drawFrame = useCallback(() => {
     const canvas = canvasRef.current
     const video = videoManager.getVideo(videoId)
     
-    if (!canvas || !video) return
+    console.log('🎨 drawFrame:', { hasCanvas: !!canvas, hasVideo: !!video, videoReadyState: video?.readyState })
+    
+    if (!canvas || !video) return false
 
     const ctx = canvas.getContext('2d')
-    if (!ctx) return
+    if (!ctx) return false
 
     ctx.fillStyle = '#000'
     ctx.fillRect(0, 0, width, height)
@@ -44,56 +47,74 @@ export function CanvasPreview({
       const y = (height - drawHeight) / 2
 
       ctx.drawImage(video, x, y, drawWidth, drawHeight)
-    }
-
-    if (isPlaying) {
-      onTimeUpdate?.(video.currentTime)
-      
-      if (video.ended) {
-        onEnded?.()
-      }
-      
-      animationRef.current = requestAnimationFrame(renderFrame)
-    }
-  }, [videoId, isPlaying, width, height, onTimeUpdate, onEnded])
-
-  useEffect(() => {
-    if (isPlaying) {
-      videoManager.play(videoId)
-      animationRef.current = requestAnimationFrame(renderFrame)
+      console.log('✅ Frame drawn:', { videoWidth: video.videoWidth, videoHeight: video.videoHeight })
+      return true
     } else {
-      videoManager.pause(videoId)
-      if (animationRef.current) {
-        cancelAnimationFrame(animationRef.current)
-      }
+      console.warn('⚠️ Video not ready yet, readyState:', video.readyState)
     }
-
-    return () => {
-      if (animationRef.current) {
-        cancelAnimationFrame(animationRef.current)
-      }
-    }
-  }, [isPlaying, videoId, renderFrame])
+    return false
+  }, [videoId, width, height])
 
   useEffect(() => {
-    const seekAndRender = async () => {
-      if (Math.abs(currentTime - lastTimeRef.current) > 0.1) {
-        await videoManager.seek(videoId, currentTime)
-        lastTimeRef.current = currentTime
-        renderFrame()
+    if (!isInitialLoadRef.current) {
+      console.log('🎨 CanvasPreview initial load for videoId:', videoId)
+      isInitialLoadRef.current = true
+      drawFrame()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!isPlaying) {
+      console.log('⏸️ Pausing video:', videoId)
+      videoManager.pause(videoId)
+      if (animationRef.current !== undefined) {
+        cancelAnimationFrame(animationRef.current)
+        animationRef.current = undefined
+        console.log('🔄 Animation cancelled')
       }
+      return
+    }
+
+    console.log('▶️ Playing video:', videoId)
+    videoManager.play(videoId)
+    
+    const renderLoop = () => {
+      const video = videoManager.getVideo(videoId)
+      if (video) {
+        onTimeUpdate?.(video.currentTime)
+        
+        if (video.ended) {
+          console.log('🏁 Video ended in render loop')
+          onEnded?.()
+          return
+        }
+      }
+      
+      drawFrame()
+      animationRef.current = requestAnimationFrame(renderLoop)
     }
     
-    if (!isPlaying) {
-      seekAndRender()
+    console.log('🔄 Starting animation loop')
+    animationRef.current = requestAnimationFrame(renderLoop)
+
+    return () => {
+      if (animationRef.current !== undefined) {
+        cancelAnimationFrame(animationRef.current)
+        animationRef.current = undefined
+        console.log('🔄 Animation cleanup')
+      }
     }
-  }, [currentTime, isPlaying, videoId, renderFrame])
+  }, [isPlaying, videoId, drawFrame, onTimeUpdate, onEnded])
 
   useEffect(() => {
-    return () => {
-      videoManager.dispose(videoId)
+    if (!isPlaying && Math.abs(currentTime - lastTimeRef.current) > 0.1) {
+      videoManager.seek(videoId, currentTime).then(() => {
+        lastTimeRef.current = currentTime
+        console.log('⏭️ Seeking to time:', currentTime)
+        drawFrame()
+      })
     }
-  }, [videoId])
+  }, [currentTime, isPlaying, videoId, drawFrame])
 
   return (
     <canvas

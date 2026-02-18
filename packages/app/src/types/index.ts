@@ -19,6 +19,19 @@ export interface MediaFileInfo {
 export interface EditData {
   projectId: string
   timeline: Timeline
+  overlays: OverlayData[]
+  videoFileName?: string
+  videoDuration?: number
+}
+
+export interface OverlayData {
+  id: string
+  type: 'rect' | 'arrow' | 'text'
+  x: number
+  y: number
+  width: number
+  height: number
+  properties: ClipProperties
 }
 
 export interface Timeline {

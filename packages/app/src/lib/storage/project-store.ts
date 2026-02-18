@@ -52,6 +52,7 @@ export async function createProject(name: string): Promise<Project> {
       tracks: [],
       fps: 30,
     },
+    overlays: [],
   }
 
   await saveEditData(project.id, editData)
@@ -83,7 +84,32 @@ export async function deleteProjectById(id: string): Promise<void> {
 }
 
 export async function saveEditData(projectId: string, editData: EditData): Promise<void> {
-  const json = JSON.stringify(editData, null, 2)
+  console.log('💾 Saving edit data:', {
+    projectId,
+    numberOfTracks: editData.timeline.tracks.length,
+    numberOfOverlays: editData.overlays.length,
+    videoDuration: editData.videoDuration,
+    tracks: editData.timeline.tracks.map(t => ({
+      name: t.name,
+      clipCount: t.clips.length,
+      clips: t.clips.map(c => ({
+        id: c.id,
+        trackId: c.trackId,
+        type: c.type,
+        startTime: c.startTime,
+        duration: c.duration,
+        sourceFileId: c.sourceFileId,
+        cutRegions: c.cutRegions,
+        properties: c.properties,
+        hasId: !!c.id
+      }))
+    }))
+  })
+  
+  const json = JSON.stringify(editData)
+  console.log('📝 Final JSON (first 1000 chars):', json.substring(0, 1000))
+  console.log('📝 JSON contains "id"?', json.includes('"id"'))
+  
   const blob = new Blob([json], { type: 'application/json' })
   await opfs.saveFile(projectId, EDIT_DATA_FILE, blob)
 }
@@ -92,7 +118,14 @@ export async function loadEditData(projectId: string): Promise<EditData> {
   try {
     const blob = await opfs.readFile(projectId, EDIT_DATA_FILE)
     const text = await blob.text()
-    return JSON.parse(text) as EditData
+    const data = JSON.parse(text) as EditData
+    return {
+      projectId,
+      timeline: data.timeline || { totalDuration: 0, tracks: [], fps: 30 },
+      overlays: data.overlays || [],
+      videoFileName: data.videoFileName,
+      videoDuration: data.videoDuration,
+    }
   } catch {
     return {
       projectId,
@@ -101,6 +134,7 @@ export async function loadEditData(projectId: string): Promise<EditData> {
         tracks: [],
         fps: 30,
       },
+      overlays: [],
     }
   }
 }
@@ -171,4 +205,24 @@ export async function getMediaFileBlob(projectId: string, mediaId: string): Prom
 
   const fileName = `media-${mediaId}.${media.name.split('.').pop()}`
   return await opfs.readFile(projectId, fileName)
+}
+
+const RECORDING_FILE = 'recording.webm'
+
+export async function saveRecordingBlob(projectId: string, blob: Blob): Promise<void> {
+  console.log('💾 Saving recording blob to OPFS:', { projectId, blobSize: blob.size, mimeType: blob.type })
+  await opfs.saveFile(projectId, RECORDING_FILE, blob)
+  console.log('✅ Recording blob saved successfully')
+}
+
+export async function loadRecordingBlob(projectId: string): Promise<Blob | null> {
+  console.log('📂 Loading recording blob from OPFS:', { projectId })
+  try {
+    const blob = await opfs.readFile(projectId, RECORDING_FILE)
+    console.log('✅ Recording blob loaded successfully:', { blobSize: blob.size, mimeType: blob.type })
+    return blob
+  } catch (error) {
+    console.log('❌ No recording blob found:', error)
+    return null
+  }
 }

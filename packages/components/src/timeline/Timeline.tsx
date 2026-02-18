@@ -273,8 +273,6 @@ export function Timeline({
 
   return (
     <div className="flex flex-col h-full bg-gray-900 select-none">
-      <TimeRuler duration={duration} zoom={zoom} scrollLeft={scrollLeft} />
-
       <div className="h-12 bg-gray-800 flex items-center justify-center gap-2 border-b border-gray-700">
         <button
           onClick={onPlayPause}
@@ -285,6 +283,13 @@ export function Timeline({
         <span className="text-sm text-gray-400">
           {formatTime(currentTime)} / {formatTime(duration)}
         </span>
+      </div>
+
+      <div className="flex h-6 bg-gray-800 border-b border-gray-700">
+        <div className="w-32 flex-shrink-0 border-r border-gray-700" />
+        <div className="flex-1 overflow-hidden">
+          <TimeRuler duration={duration} zoom={zoom} scrollLeft={scrollLeft} />
+        </div>
       </div>
 
       <div className="flex-1 overflow-auto relative" ref={containerRef} onScroll={handleScroll}>

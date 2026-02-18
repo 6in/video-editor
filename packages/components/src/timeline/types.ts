@@ -15,6 +15,11 @@ export interface ClipData {
   duration: number
   sourceOffset: number
   sourceFileId: string
+  cutRegions: Array<{
+    id: string
+    start: number
+    end: number
+  }>
   properties?: {
     text?: string
     fontSize?: number
@@ -38,4 +43,16 @@ export interface ClipData {
   }
 }
 
+export interface CutRegion {
+  id: string
+  start: number
+  end: number
+}
+
 export type Clip = ClipData
+
+export interface CutRegion {
+  id: string
+  start: number
+  end: number
+}
