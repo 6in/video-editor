@@ -16,6 +16,8 @@ export type {
   TrackHeaderProps,
   PlayheadProps,
   TimelineProps,
+  Track,
+  ClipData,
 } from './timeline'
 
 export { VideoPreview } from './preview'

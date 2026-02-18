@@ -1,38 +1,36 @@
 import type { Meta, StoryObj } from '@storybook/react'
-import { useState } from 'react'
 import { Timeline } from '@movie-editor/components'
-import type { Track } from '@movie-editor/components/timeline'
+import type { Track } from '@movie-editor/components'
 
 const sampleTracks: Track[] = [
   {
     id: 'track-1',
     type: 'video',
     name: 'Video 1',
-    clips: [],
+    clips: [
+      { id: 'clip-1', trackId: 'track-1', type: 'video', startTime: 0, duration: 10, sourceOffset: 0, sourceFileId: 'file-1' },
+      { id: 'clip-2', trackId: 'track-1', type: 'video', startTime: 12, duration: 8, sourceOffset: 0, sourceFileId: 'file-2' },
+    ],
     muted: false,
     visible: true,
   },
   {
     id: 'track-2',
     type: 'audio',
-    name: 'Background Music',
-    clips: [],
+    name: 'Audio 1',
+    clips: [
+      { id: 'clip-3', trackId: 'track-2', type: 'audio', startTime: 0, duration: 30, sourceOffset: 0, sourceFileId: 'file-3' },
+    ],
     muted: false,
     visible: true,
   },
   {
     id: 'track-3',
-    type: 'video',
-    name: 'Video 2',
-    clips: [],
-    muted: false,
-    visible: true,
-  },
-  {
-    id: 'track-4',
     type: 'overlay',
-    name: 'Overlay Track 1',
-    clips: [],
+    name: 'Overlay 1',
+    clips: [
+      { id: 'clip-4', trackId: 'track-3', type: 'text', startTime: 5, duration: 5, sourceOffset: 0, sourceFileId: '' },
+    ],
     muted: false,
     visible: true,
   },
@@ -41,14 +39,8 @@ const sampleTracks: Track[] = [
 const meta = {
   title: 'Timeline/Timeline',
   component: Timeline,
-  parameters: {
-    layout: 'fullscreen',
-  },
+  parameters: { layout: 'fullscreen' },
   tags: ['autodocs'],
-  argTypes: {
-    duration: { control: 'number', min: 10, max: 300 },
-    zoom: { control: 'number', min: 10, max: 200 },
-  },
 } satisfies Meta<typeof Timeline>
 
 export default meta
@@ -58,22 +50,21 @@ export const Default: Story = {
   args: {
     tracks: sampleTracks,
     duration: 60,
-    currentTime: 0,
+    currentTime: 5,
     zoom: 30,
     isPlaying: false,
   },
-  render: (args) => <Demo {...args} />,
 }
 
-export const Playing: Story = {
+export const WithSelection: Story = {
   args: {
     tracks: sampleTracks,
     duration: 60,
     currentTime: 5,
     zoom: 30,
-    isPlaying: true,
+    isPlaying: false,
+    selectedClipId: 'clip-1',
   },
-  render: (args) => <Demo {...args} />,
 }
 
 export const HighZoom: Story = {
@@ -84,85 +75,17 @@ export const HighZoom: Story = {
     zoom: 100,
     isPlaying: false,
   },
-  render: (args) => <Demo {...args} />,
 }
 
-export const LowZoom: Story = {
-  args: {
-    tracks: sampleTracks,
-    duration: 300,
-    currentTime: 60,
-    zoom: 20,
-    isPlaying: false,
-  },
-  render: (args) => <Demo {...args} />,
-}
-
-export const SingleTrack: Story = {
-  args: {
-    tracks: [sampleTracks[0]],
-    duration: 30,
-    currentTime: 5,
-    zoom: 50,
-    isPlaying: false,
-  },
-  render: (args) => <Demo {...args} />,
-}
-
-export const OverlayTracks: Story = {
+export const Empty: Story = {
   args: {
     tracks: [
-      {
-        id: 'track-1',
-        type: 'video',
-        name: 'Video',
-        clips: [],
-        muted: false,
-        visible: true,
-      },
-      {
-        id: 'track-2',
-        type: 'overlay',
-        name: 'Overlay 1',
-        clips: [],
-        muted: false,
-        visible: true,
-      },
-      {
-        id: 'track-3',
-        type: 'overlay',
-        name: 'Overlay 2',
-        clips: [],
-        muted: false,
-        visible: true,
-      },
+      { id: 't1', type: 'video', name: 'Video', clips: [], muted: false, visible: true },
+      { id: 't2', type: 'audio', name: 'Audio', clips: [], muted: false, visible: true },
     ],
-    duration: 30,
-    currentTime: 5,
-    zoom: 50,
+    duration: 60,
+    currentTime: 0,
+    zoom: 30,
     isPlaying: false,
   },
-  render: (args) => <Demo {...args} />,
-}
-
-function Demo({ duration, zoom, isPlaying }: Parameters<typeof Timeline>[0]) {
-  const [currentTime, setCurrentTime] = useState(0)
-
-  return (
-    <div className="w-full h-screen bg-gray-900 flex flex flex-col p-4">
-      <div className="text-white mb-4">
-        Drag playhead • Scroll • Alt+Wheel for zoom (TODO) • Space for play/pause
-      </div>
-      <div className="flex-1 overflow-hidden">
-        <Timeline
-          tracks={sampleTracks}
-          duration={duration}
-          zoom={zoom}
-          currentTime={currentTime}
-          isPlaying={isPlaying}
-          onTimeChange={setCurrentTime}
-        />
-      </div>
-    </div>
-  )
 }
