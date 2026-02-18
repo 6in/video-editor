@@ -1,0 +1,170 @@
+import { useState } from 'react'
+import { Loader2, Film, Image } from 'lucide-react'
+import { loadFFmpeg } from '@/lib/ffmpeg'
+import { exportVideo, exportGif, type ExportProgress } from '@/lib/export'
+import type { Overlay } from '@/components/OverlayEditor/types'
+
+export interface ExportButtonProps {
+  videoBlob: Blob | null
+  overlays: Overlay[]
+  duration: number
+  onExportComplete?: (blob: Blob, type: 'mp4' | 'gif') => void
+}
+
+export function ExportButton({
+  videoBlob,
+  overlays,
+  duration,
+  onExportComplete,
+}: ExportButtonProps) {
+  const [progress, setProgress] = useState<ExportProgress | null>(null)
+  const [exportType, setExportType] = useState<'mp4' | 'gif' | null>(null)
+  const isExporting = progress !== null && progress.phase !== 'complete' && progress.phase !== 'error'
+  const isDisabled = !videoBlob || isExporting
+
+  const handleExport = async (type: 'mp4' | 'gif') => {
+    if (!videoBlob || isExporting) return
+
+    try {
+      setExportType(type)
+      setProgress({ phase: 'loading', progress: 5, message: 'FFmpegを読み込んでいます...' })
+
+      const ffmpeg = await loadFFmpeg({
+        onLog: (msg) => console.log('[FFmpeg]', msg),
+      })
+      
+      setProgress({ phase: 'loading', progress: 10, message: '動画を処理中...' })
+
+      let blob: Blob
+      if (type === 'mp4') {
+        blob = await exportVideo(ffmpeg, {
+          videoBlob,
+          overlays,
+          duration,
+          onProgress: setProgress,
+        })
+      } else {
+        blob = await exportGif(ffmpeg, {
+          videoBlob,
+          overlays,
+          duration,
+          fps: 10,
+          scale: 480,
+          onProgress: setProgress,
+        })
+      }
+
+      // Download
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `export-${Date.now()}.${type}`
+      a.click()
+      URL.revokeObjectURL(url)
+
+      onExportComplete?.(blob, type)
+    } catch (error) {
+      console.error('Export failed:', error)
+      setProgress({
+        phase: 'error',
+        progress: 0,
+        message: `エクスポートに失敗しました: ${error}`,
+      })
+    }
+  }
+
+  const resetProgress = () => {
+    setProgress(null)
+    setExportType(null)
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex gap-2">
+        <button
+          onClick={() => handleExport('mp4')}
+          disabled={isDisabled}
+          className={`
+            flex items-center gap-2 px-4 py-2 rounded-lg font-medium transition-colors
+            ${isDisabled
+              ? 'bg-gray-600 text-gray-400 cursor-not-allowed'
+              : 'bg-green-600 text-white hover:bg-green-700'}
+          `}
+        >
+          {isExporting && exportType === 'mp4' ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" />
+              エンコード中...
+            </>
+          ) : (
+            <>
+              <Film className="w-4 h-4" />
+              MP4出力
+            </>
+          )}
+        </button>
+
+        <button
+          onClick={() => handleExport('gif')}
+          disabled={isDisabled}
+          className={`
+            flex items-center gap-2 px-4 py-2 rounded-lg font-medium transition-colors
+            ${isDisabled
+              ? 'bg-gray-600 text-gray-400 cursor-not-allowed'
+              : 'bg-purple-600 text-white hover:bg-purple-700'}
+          `}
+        >
+          {isExporting && exportType === 'gif' ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" />
+              生成中...
+            </>
+          ) : (
+            <>
+              <Image className="w-4 h-4" />
+              GIF出力
+            </>
+          )}
+        </button>
+      </div>
+
+      {progress && (
+        <div
+          className={`
+            text-sm px-4 py-3 rounded-lg
+            ${progress.phase === 'error' ? 'bg-red-900/50 text-red-300' : 
+              progress.phase === 'complete' ? 'bg-green-900/50 text-green-300' : 
+              'bg-gray-700 text-gray-300'}
+          `}
+        >
+          <div className="flex items-center justify-between mb-2">
+            <span>{progress.message}</span>
+            {progress.phase !== 'error' && (
+              <span className="font-mono">{progress.progress}%</span>
+            )}
+          </div>
+          
+          {(progress.phase === 'loading' || progress.phase === 'processing') && (
+            <div className="w-full bg-gray-600 rounded-full h-2 overflow-hidden">
+              <div
+                className={`h-full transition-all duration-300 ${
+                  exportType === 'gif' ? 'bg-purple-500' : 'bg-green-500'
+                }`}
+                style={{ width: `${progress.progress}%` }}
+              />
+            </div>
+          )}
+
+          {(progress.phase === 'complete' || progress.phase === 'error') && (
+            <button
+              onClick={resetProgress}
+              className="mt-2 text-sm underline opacity-70 hover:opacity-100"
+            >
+              閉じる
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}

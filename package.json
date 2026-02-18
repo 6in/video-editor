@@ -10,7 +10,8 @@
     "format": "pnpm -r format",
     "storybook": "pnpm --filter @movie-editor/playground storybook",
     "build-storybook": "pnpm --filter @movie-editor/playground build-storybook",
-    "rerun-storybook": "bash scripts/rerun-storybook.sh"
+    "rerun-storybook": "bash scripts/rerun-storybook.sh",
+    "test-export": "pnpm --filter @movie-editor/app dev"
   },
   "devDependencies": {
     "typescript": "~5.9.3"
