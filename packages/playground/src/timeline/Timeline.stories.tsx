@@ -65,6 +65,15 @@ function InteractiveTimeline() {
     })
   }
 
+  const handleClipTrim = (clipId: string, newStartTime: number, newDuration: number) => {
+    setTracks(prev => prev.map(track => ({
+      ...track,
+      clips: track.clips.map(clip => 
+        clip.id === clipId ? { ...clip, startTime: newStartTime, duration: newDuration } : clip
+      ),
+    })))
+  }
+
   return (
     <div className="h-96">
       <Timeline
@@ -76,9 +85,10 @@ function InteractiveTimeline() {
         selectedClipId={selectedClipId}
         onClipSelect={setSelectedClipId}
         onClipMove={handleClipMove}
+        onClipTrim={handleClipTrim}
       />
       <div className="p-2 text-sm text-gray-500 bg-gray-800">
-        Click and drag clips to move them
+        Drag clips to move • Drag edges to trim
       </div>
     </div>
   )

@@ -3,6 +3,8 @@ import { useRef, useState, useEffect, useCallback } from 'react'
 import { TimeRuler } from './TimeRuler'
 import type { Track, ClipData } from './types'
 
+type DragMode = 'move' | 'trim-start' | 'trim-end'
+
 export interface TimelineProps {
   tracks: Track[]
   duration: number
@@ -13,6 +15,7 @@ export interface TimelineProps {
   onPlayPause?: () => void
   onClipSelect?: (clipId: string | null) => void
   onClipMove?: (clipId: string, newStartTime: number, newTrackId?: string) => void
+  onClipTrim?: (clipId: string, newStartTime: number, newDuration: number) => void
 }
 
 export function Timeline({
@@ -25,17 +28,21 @@ export function Timeline({
   onPlayPause,
   onClipSelect,
   onClipMove,
+  onClipTrim,
 }: TimelineProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const trackRefs = useRef<Map<string, HTMLDivElement>>(new Map())
   const [scrollLeft, setScrollLeft] = useState(0)
   const [dragState, setDragState] = useState<{
+    mode: DragMode
     clipId: string
     clipType: ClipData['type']
     originalTrackId: string
     startX: number
     originalStartTime: number
+    originalDuration: number
     currentStartTime: number
+    currentDuration: number
     currentTrackId: string
   } | null>(null)
 
@@ -66,18 +73,21 @@ export function Timeline({
     return null
   }, [tracks])
 
-  const handleClipMouseDown = (e: React.MouseEvent, clip: ClipData) => {
+  const handleClipMouseDown = (e: React.MouseEvent, clip: ClipData, mode: DragMode = 'move') => {
     e.stopPropagation()
     e.preventDefault()
     onClipSelect?.(clip.id)
     
     setDragState({
+      mode,
       clipId: clip.id,
       clipType: clip.type,
       originalTrackId: clip.trackId,
       startX: e.clientX,
       originalStartTime: clip.startTime,
+      originalDuration: clip.duration,
       currentStartTime: clip.startTime,
+      currentDuration: clip.duration,
       currentTrackId: clip.trackId,
     })
   }
@@ -88,28 +98,59 @@ export function Timeline({
     const handleMouseMove = (e: MouseEvent) => {
       const deltaX = e.clientX - dragState.startX
       const deltaTime = deltaX / zoom
-      const newStartTime = Math.max(0, dragState.originalStartTime + deltaTime)
-      const newTrackId = getTrackAtY(e.clientY, dragState.clipType) || dragState.currentTrackId
-      
-      setDragState(prev => prev ? { 
-        ...prev, 
-        currentStartTime: newStartTime,
-        currentTrackId: newTrackId,
-      } : null)
+
+      if (dragState.mode === 'move') {
+        const newStartTime = Math.max(0, dragState.originalStartTime + deltaTime)
+        const newTrackId = getTrackAtY(e.clientY, dragState.clipType) || dragState.currentTrackId
+        
+        setDragState(prev => prev ? { 
+          ...prev, 
+          currentStartTime: newStartTime,
+          currentTrackId: newTrackId,
+        } : null)
+      } else if (dragState.mode === 'trim-start') {
+        const newStartTime = Math.max(0, dragState.originalStartTime + deltaTime)
+        const maxStartTime = dragState.originalStartTime + dragState.originalDuration - 0.5
+        const clampedStartTime = Math.min(newStartTime, maxStartTime)
+        const newDuration = dragState.originalDuration - (clampedStartTime - dragState.originalStartTime)
+        
+        setDragState(prev => prev ? {
+          ...prev,
+          currentStartTime: clampedStartTime,
+          currentDuration: newDuration,
+        } : null)
+      } else if (dragState.mode === 'trim-end') {
+        const newDuration = Math.max(0.5, dragState.originalDuration - deltaTime)
+        
+        setDragState(prev => prev ? {
+          ...prev,
+          currentDuration: newDuration,
+        } : null)
+      }
     }
 
     const handleMouseUp = (e: MouseEvent) => {
       if (dragState) {
         const deltaX = e.clientX - dragState.startX
         const deltaTime = deltaX / zoom
-        const newStartTime = Math.max(0, dragState.originalStartTime + deltaTime)
-        const newTrackId = getTrackAtY(e.clientY, dragState.clipType) || dragState.originalTrackId
-        
-        const hasMoved = Math.abs(deltaTime) > 0.05
-        const trackChanged = newTrackId !== dragState.originalTrackId
-        
-        if (hasMoved || trackChanged) {
-          onClipMove?.(dragState.clipId, newStartTime, newTrackId)
+
+        if (dragState.mode === 'move') {
+          const newStartTime = Math.max(0, dragState.originalStartTime + deltaTime)
+          const newTrackId = getTrackAtY(e.clientY, dragState.clipType) || dragState.originalTrackId
+          
+          const hasMoved = Math.abs(deltaTime) > 0.05
+          const trackChanged = newTrackId !== dragState.originalTrackId
+          
+          if (hasMoved || trackChanged) {
+            onClipMove?.(dragState.clipId, newStartTime, newTrackId)
+          }
+        } else {
+          const timeChanged = dragState.currentStartTime !== dragState.originalStartTime ||
+            dragState.currentDuration !== dragState.originalDuration
+          
+          if (timeChanged) {
+            onClipTrim?.(dragState.clipId, dragState.currentStartTime, dragState.currentDuration)
+          }
         }
       }
       setDragState(null)
@@ -122,7 +163,7 @@ export function Timeline({
       document.removeEventListener('mousemove', handleMouseMove)
       document.removeEventListener('mouseup', handleMouseUp)
     }
-  }, [dragState, zoom, onClipMove, getTrackAtY])
+  }, [dragState, zoom, onClipMove, onClipTrim, getTrackAtY])
 
   const handleTrackClick = () => {
     if (!dragState) {
@@ -134,11 +175,13 @@ export function Timeline({
     if (dragState?.clipId === clip.id) {
       return {
         startTime: dragState.currentStartTime,
+        duration: dragState.currentDuration,
         trackId: dragState.currentTrackId,
       }
     }
     return {
       startTime: clip.startTime,
+      duration: clip.duration,
       trackId: clip.trackId,
     }
   }
@@ -204,26 +247,43 @@ export function Timeline({
                     const display = getClipDisplay(clip)
                     const isDragging = dragState?.clipId === clip.id
                     const isOnDifferentTrack = isDragging && dragState.currentTrackId !== dragState.originalTrackId
+                    const isTrimming = isDragging && dragState.mode !== 'move'
                     
                     return (
                       <div
                         key={clip.id}
                         className={clsx(
-                          'absolute top-1 bottom-1 rounded cursor-grab active:cursor-grabbing transition-shadow',
+                          'absolute top-1 bottom-1 rounded group',
+                          isDragging ? 'cursor-grabbing' : 'cursor-grab',
+                          'transition-shadow',
                           clip.id === selectedClipId && !isDragging && 'ring-2 ring-white',
-                          isDragging && 'ring-2 ring-yellow-400 shadow-lg shadow-yellow-400/30 z-10',
+                          isDragging && !isTrimming && 'ring-2 ring-yellow-400 shadow-lg shadow-yellow-400/30 z-10',
+                          isTrimming && 'ring-2 ring-cyan-400 shadow-lg shadow-cyan-400/30 z-10',
                           isOnDifferentTrack && 'ring-blue-400 shadow-blue-400/30'
                         )}
                         style={{
                           left: display.startTime * zoom,
-                          width: clip.duration * zoom,
+                          width: display.duration * zoom,
                           backgroundColor: getClipColor(clip.type),
                         }}
-                        onMouseDown={(e) => handleClipMouseDown(e, clip)}
+                        onMouseDown={(e) => handleClipMouseDown(e, clip, 'move')}
                       >
-                        <span className="text-xs text-white px-1 truncate block leading-10 pointer-events-none">
+                        {/* Trim start handle */}
+                        <div
+                          className="absolute left-0 top-0 bottom-0 w-2 cursor-ew-resize hover:bg-white/30 rounded-l"
+                          onMouseDown={(e) => handleClipMouseDown(e, clip, 'trim-start')}
+                        />
+                        
+                        {/* Clip content */}
+                        <span className="text-xs text-white px-2 truncate block leading-10 pointer-events-none">
                           {clip.type}
                         </span>
+                        
+                        {/* Trim end handle */}
+                        <div
+                          className="absolute right-0 top-0 bottom-0 w-2 cursor-ew-resize hover:bg-white/30 rounded-r"
+                          onMouseDown={(e) => handleClipMouseDown(e, clip, 'trim-end')}
+                        />
                       </div>
                     )
                   })}
