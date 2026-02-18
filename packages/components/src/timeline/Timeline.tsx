@@ -45,6 +45,9 @@ export function Timeline({
     currentDuration: number
     currentTrackId: string
   } | null>(null)
+  
+  const dragStateRef = useRef(dragState)
+  dragStateRef.current = dragState
 
   const handleScroll = () => {
     if (containerRef.current) {
@@ -96,31 +99,34 @@ export function Timeline({
     if (!dragState) return
 
     const handleMouseMove = (e: MouseEvent) => {
-      const deltaX = e.clientX - dragState.startX
+      const state = dragStateRef.current
+      if (!state) return
+      
+      const deltaX = e.clientX - state.startX
       const deltaTime = deltaX / zoom
 
-      if (dragState.mode === 'move') {
-        const newStartTime = Math.max(0, dragState.originalStartTime + deltaTime)
-        const newTrackId = getTrackAtY(e.clientY, dragState.clipType) || dragState.currentTrackId
+      if (state.mode === 'move') {
+        const newStartTime = Math.max(0, state.originalStartTime + deltaTime)
+        const newTrackId = getTrackAtY(e.clientY, state.clipType) || state.currentTrackId
         
         setDragState(prev => prev ? { 
           ...prev, 
           currentStartTime: newStartTime,
           currentTrackId: newTrackId,
         } : null)
-      } else if (dragState.mode === 'trim-start') {
-        const newStartTime = Math.max(0, dragState.originalStartTime + deltaTime)
-        const maxStartTime = dragState.originalStartTime + dragState.originalDuration - 0.5
+      } else if (state.mode === 'trim-start') {
+        const newStartTime = Math.max(0, state.originalStartTime + deltaTime)
+        const maxStartTime = state.originalStartTime + state.originalDuration - 0.5
         const clampedStartTime = Math.min(newStartTime, maxStartTime)
-        const newDuration = dragState.originalDuration - (clampedStartTime - dragState.originalStartTime)
+        const newDuration = state.originalDuration - (clampedStartTime - state.originalStartTime)
         
         setDragState(prev => prev ? {
           ...prev,
           currentStartTime: clampedStartTime,
           currentDuration: newDuration,
         } : null)
-      } else if (dragState.mode === 'trim-end') {
-        const newDuration = Math.max(0.5, dragState.originalDuration - deltaTime)
+      } else if (state.mode === 'trim-end') {
+        const newDuration = Math.max(0.5, state.originalDuration + deltaTime)
         
         setDragState(prev => prev ? {
           ...prev,
@@ -129,28 +135,29 @@ export function Timeline({
       }
     }
 
-    const handleMouseUp = (e: MouseEvent) => {
-      if (dragState) {
-        const deltaX = e.clientX - dragState.startX
-        const deltaTime = deltaX / zoom
+    const handleMouseUp = () => {
+      const state = dragStateRef.current
+      if (!state) {
+        setDragState(null)
+        return
+      }
 
-        if (dragState.mode === 'move') {
-          const newStartTime = Math.max(0, dragState.originalStartTime + deltaTime)
-          const newTrackId = getTrackAtY(e.clientY, dragState.clipType) || dragState.originalTrackId
-          
-          const hasMoved = Math.abs(deltaTime) > 0.05
-          const trackChanged = newTrackId !== dragState.originalTrackId
-          
-          if (hasMoved || trackChanged) {
-            onClipMove?.(dragState.clipId, newStartTime, newTrackId)
-          }
-        } else {
-          const timeChanged = dragState.currentStartTime !== dragState.originalStartTime ||
-            dragState.currentDuration !== dragState.originalDuration
-          
-          if (timeChanged) {
-            onClipTrim?.(dragState.clipId, dragState.currentStartTime, dragState.currentDuration)
-          }
+      if (state.mode === 'move') {
+        const newStartTime = state.currentStartTime
+        const newTrackId = state.currentTrackId
+        
+        const hasMoved = Math.abs(newStartTime - state.originalStartTime) > 0.05
+        const trackChanged = newTrackId !== state.originalTrackId
+        
+        if (hasMoved || trackChanged) {
+          onClipMove?.(state.clipId, newStartTime, newTrackId)
+        }
+      } else {
+        const timeChanged = state.currentStartTime !== state.originalStartTime ||
+          state.currentDuration !== state.originalDuration
+        
+        if (timeChanged) {
+          onClipTrim?.(state.clipId, state.currentStartTime, state.currentDuration)
         }
       }
       setDragState(null)

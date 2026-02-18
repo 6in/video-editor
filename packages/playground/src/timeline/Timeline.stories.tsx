@@ -31,7 +31,36 @@ const sampleTracks: Track[] = [
     name: 'Overlay 1',
     clips: [
       { id: 'clip-4', trackId: 'track-3', type: 'text', startTime: 5, duration: 5, sourceOffset: 0, sourceFileId: '' },
-      { id: 'clip-5', trackId: 'track-3', type: 'arrow', startTime: 15, duration: 3, sourceOffset: 0, sourceFileId: '' },
+    ],
+    muted: false,
+    visible: true,
+  },
+  {
+    id: 'track-4',
+    type: 'overlay',
+    name: 'Overlay 2',
+    clips: [
+      { id: 'clip-5', trackId: 'track-4', type: 'arrow', startTime: 8, duration: 4, sourceOffset: 0, sourceFileId: '' },
+    ],
+    muted: false,
+    visible: true,
+  },
+  {
+    id: 'track-5',
+    type: 'overlay',
+    name: 'Overlay 3',
+    clips: [
+      { id: 'clip-6', trackId: 'track-5', type: 'rect', startTime: 15, duration: 6, sourceOffset: 0, sourceFileId: '' },
+    ],
+    muted: false,
+    visible: true,
+  },
+  {
+    id: 'track-6',
+    type: 'overlay',
+    name: 'Overlay 4',
+    clips: [
+      { id: 'clip-7', trackId: 'track-6', type: 'text', startTime: 25, duration: 8, sourceOffset: 0, sourceFileId: '' },
     ],
     muted: false,
     visible: true,
