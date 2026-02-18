@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
 import { Play, Pause, SkipBack, SkipForward, Volume2, Trash2, Scissors } from 'lucide-react'
 import { IconButton } from '@movie-editor/components'
 

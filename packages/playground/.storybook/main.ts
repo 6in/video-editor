@@ -3,11 +3,7 @@ import { resolve } from 'path'
 
 const config: StorybookConfig = {
   stories: ['../src/**/*.mdx', '../src/**/*.stories.@(js|jsx|mjs|ts|tsx)'],
-  addons: [
-    '@storybook/addon-onboarding',
-    '@storybook/addon-essentials',
-    '@storybook/addon-interactions',
-  ],
+  addons: ['@storybook/addon-onboarding', '@storybook/addon-docs'],
   framework: {
     name: '@storybook/react-vite',
     options: {},

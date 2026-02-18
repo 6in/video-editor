@@ -1,4 +1,4 @@
-import type { Meta, StoryObj } from '@storybook/react'
+import type { Meta, StoryObj } from '@storybook/react-vite'
 import { CanvasPreview } from '@movie-editor/app'
 
 const meta: Meta<typeof CanvasPreview> = {
