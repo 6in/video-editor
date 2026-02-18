@@ -32,6 +32,7 @@ export function Timeline({
     clipId: string
     startX: number
     originalStartTime: number
+    currentStartTime: number
   } | null>(null)
 
   const handleScroll = () => {
@@ -42,20 +43,26 @@ export function Timeline({
 
   const handleClipMouseDown = (e: React.MouseEvent, clip: ClipData) => {
     e.stopPropagation()
+    e.preventDefault()
     onClipSelect?.(clip.id)
     
     setDragState({
       clipId: clip.id,
       startX: e.clientX,
       originalStartTime: clip.startTime,
+      currentStartTime: clip.startTime,
     })
   }
 
   useEffect(() => {
     if (!dragState) return
 
-    const handleMouseMove = (_e: MouseEvent) => {
-      // Visual feedback only - actual update on mouse up
+    const handleMouseMove = (e: MouseEvent) => {
+      const deltaX = e.clientX - dragState.startX
+      const deltaTime = deltaX / zoom
+      const newStartTime = Math.max(0, dragState.originalStartTime + deltaTime)
+      
+      setDragState(prev => prev ? { ...prev, currentStartTime: newStartTime } : null)
     }
 
     const handleMouseUp = (e: MouseEvent) => {
@@ -64,7 +71,7 @@ export function Timeline({
         const deltaTime = deltaX / zoom
         const newStartTime = Math.max(0, dragState.originalStartTime + deltaTime)
         
-        if (Math.abs(deltaTime) > 0.1) {
+        if (Math.abs(deltaTime) > 0.05) {
           onClipMove?.(dragState.clipId, newStartTime)
         }
       }
@@ -86,8 +93,15 @@ export function Timeline({
     }
   }
 
+  const getClipDisplayTime = (clip: ClipData) => {
+    if (dragState?.clipId === clip.id) {
+      return dragState.currentStartTime
+    }
+    return clip.startTime
+  }
+
   return (
-    <div className="flex flex-col h-full bg-gray-900">
+    <div className="flex flex-col h-full bg-gray-900 select-none">
       <TimeRuler duration={duration} zoom={zoom} scrollLeft={scrollLeft} />
 
       <div className="h-12 bg-gray-800 flex items-center justify-center gap-2 border-b border-gray-700">
@@ -119,26 +133,31 @@ export function Timeline({
               </div>
 
               <div className="flex-1 relative">
-                {track.clips.map((clip) => (
-                  <div
-                    key={clip.id}
-                    className={clsx(
-                      'absolute top-1 bottom-1 rounded cursor-grab active:cursor-grabbing',
-                      clip.id === selectedClipId && 'ring-2 ring-white',
-                      dragState?.clipId === clip.id && 'opacity-70'
-                    )}
-                    style={{
-                      left: clip.startTime * zoom,
-                      width: clip.duration * zoom,
-                      backgroundColor: getClipColor(clip.type),
-                    }}
-                    onMouseDown={(e) => handleClipMouseDown(e, clip)}
-                  >
-                    <span className="text-xs text-white px-1 truncate block leading-10">
-                      {clip.type}
-                    </span>
-                  </div>
-                ))}
+                {track.clips.map((clip) => {
+                  const displayTime = getClipDisplayTime(clip)
+                  const isDragging = dragState?.clipId === clip.id
+                  
+                  return (
+                    <div
+                      key={clip.id}
+                      className={clsx(
+                        'absolute top-1 bottom-1 rounded cursor-grab active:cursor-grabbing transition-shadow',
+                        clip.id === selectedClipId && 'ring-2 ring-white',
+                        isDragging && 'ring-2 ring-yellow-400 shadow-lg shadow-yellow-400/30 z-10'
+                      )}
+                      style={{
+                        left: displayTime * zoom,
+                        width: clip.duration * zoom,
+                        backgroundColor: getClipColor(clip.type),
+                      }}
+                      onMouseDown={(e) => handleClipMouseDown(e, clip)}
+                    >
+                      <span className="text-xs text-white px-1 truncate block leading-10 pointer-events-none">
+                        {clip.type}
+                      </span>
+                    </div>
+                  )
+                })}
               </div>
             </div>
           ))}

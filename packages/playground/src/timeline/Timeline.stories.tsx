@@ -25,6 +25,17 @@ const sampleTracks: Track[] = [
     muted: false,
     visible: true,
   },
+  {
+    id: 'track-3',
+    type: 'overlay',
+    name: 'Overlay 1',
+    clips: [
+      { id: 'clip-4', trackId: 'track-3', type: 'text', startTime: 5, duration: 5, sourceOffset: 0, sourceFileId: '' },
+      { id: 'clip-5', trackId: 'track-3', type: 'arrow', startTime: 15, duration: 3, sourceOffset: 0, sourceFileId: '' },
+    ],
+    muted: false,
+    visible: true,
+  },
 ]
 
 function InteractiveTimeline() {
