@@ -1,4 +1,8 @@
 export { ScreenRecorder } from './components/ScreenRecorder'
 export type { ScreenRecorderProps } from './components/ScreenRecorder'
+export { CanvasPreview } from './components/CanvasPreview'
+export type { CanvasPreviewProps } from './components/CanvasPreview'
+export { RecordAndPreview } from './components/RecordAndPreview'
 export * from './lib/recorder'
 export * from './lib/opfs'
+export { videoManager } from './lib/video-manager'
