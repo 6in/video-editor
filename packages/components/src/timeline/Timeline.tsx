@@ -258,7 +258,7 @@ export function Timeline({
                     const isDragging = dragState?.clipId === clip.id
                     const isOnDifferentTrack = isDragging && dragState.currentTrackId !== dragState.originalTrackId
                     const isTrimming = isDragging && dragState.mode !== 'move'
-                    const isSelected = clip.id === selectedClipId && !isDragging
+                    const isSelected = clip.id === selectedClipId
                     
                     return (
                       <div
@@ -267,7 +267,7 @@ export function Timeline({
                           'absolute top-1 bottom-1 rounded group',
                           isDragging ? 'cursor-grabbing' : 'cursor-grab',
                           'transition-all',
-                          isSelected && 'ring-2 ring-blue-400 bg-opacity-90',
+                          isSelected && 'ring-2 ring-yellow-400 shadow-sm shadow-yellow-400/20',
                           isDragging && !isTrimming && 'ring-2 ring-yellow-400 shadow-lg shadow-yellow-400/30 z-10',
                           isTrimming && 'ring-2 ring-cyan-400 shadow-lg shadow-cyan-400/30 z-10',
                           isOnDifferentTrack && 'ring-blue-400 shadow-blue-400/30'
