@@ -42,13 +42,27 @@ function InteractiveTimeline() {
   const [tracks, setTracks] = useState(sampleTracks)
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null)
 
-  const handleClipMove = (clipId: string, newStartTime: number) => {
-    setTracks(prev => prev.map(track => ({
-      ...track,
-      clips: track.clips.map(clip => 
-        clip.id === clipId ? { ...clip, startTime: newStartTime } : clip
-      ),
-    })))
+  const handleClipMove = (clipId: string, newStartTime: number, newTrackId?: string) => {
+    setTracks(prev => {
+      if (newTrackId) {
+        const clip = prev.flatMap(t => t.clips).find(c => c.id === clipId)
+        if (!clip) return prev
+        
+        return prev.map(track => ({
+          ...track,
+          clips: track.id === newTrackId
+            ? [...track.clips.filter(c => c.id !== clipId), { ...clip, startTime: newStartTime, trackId: newTrackId }]
+            : track.clips.filter(c => c.id !== clipId),
+        }))
+      }
+      
+      return prev.map(track => ({
+        ...track,
+        clips: track.clips.map(clip => 
+          clip.id === clipId ? { ...clip, startTime: newStartTime } : clip
+        ),
+      }))
+    })
   }
 
   return (
