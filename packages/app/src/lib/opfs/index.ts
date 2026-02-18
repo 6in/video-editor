@@ -61,6 +61,8 @@ export async function deleteProject(projectId: string): Promise<void> {
   await projectsDir.removeEntry(projectId, { recursive: true })
 }
 
+export { deleteProject as deleteProjectDir }
+
 export async function getStorageEstimate(): Promise<{
   usage: number
   quota: number
