@@ -377,21 +377,10 @@ useEffect(() => {
   const handleStartRecording = async () => {
     try {
       console.log('🎙️ Starting recording with audio device:', selectedAudioDeviceId)
-      const stream = await navigator.mediaDevices.getDisplayMedia({
-        video: { displaySurface: 'monitor' } as MediaTrackConstraints,
-        audio: true,
-      })
       
-      // Handle stream end (user stops sharing)
-      stream.getVideoTracks()[0].onended = () => {
-        console.log('🖥️ Display sharing ended by user')
-        setRecordingStream(null)
-        setIsRecording(false)
-        setRecordingTime(0)
-      }
-      
-      setRecordingStream(stream)
+      // Recorderがすべての処理を行う（画面共有と音声の取得）
       await recorder.start(selectedAudioDeviceId)
+      setRecordingStream((await recorder.getStream()) || null)
     } catch (error) {
       console.error('🔴 Recording failed:', error)
       setRecordingStream(null)

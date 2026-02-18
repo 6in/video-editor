@@ -56,6 +56,10 @@ export class Recorder {
     }
   }
 
+  getStream(): MediaStream | null {
+    return this.stream
+  }
+
   async start(audioDeviceId?: string): Promise<void> {
     if (this.state !== 'idle') {
       throw new Error('Recorder is not idle')
@@ -70,6 +74,12 @@ export class Recorder {
         } as MediaTrackConstraints,
         audio: true,
       })
+
+      // Handle stream end (user stops sharing)
+      this.stream.getVideoTracks()[0].onended = () => {
+        console.log('🖥️ Display sharing ended by user')
+        this.stop()
+      }
 
       const tracks = [...this.stream.getTracks()]
 
