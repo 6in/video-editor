@@ -31,6 +31,7 @@ export function Timeline({
   const [scrollLeft, setScrollLeft] = useState(0)
   const [dragState, setDragState] = useState<{
     clipId: string
+    clipType: ClipData['type']
     originalTrackId: string
     startX: number
     originalStartTime: number
@@ -44,15 +45,26 @@ export function Timeline({
     }
   }
 
-  const getTrackAtY = useCallback((y: number): string | null => {
+  const getAllowedTrackType = (clipType: ClipData['type']): Track['type'] => {
+    if (clipType === 'video') return 'video'
+    if (clipType === 'audio') return 'audio'
+    return 'overlay'
+  }
+
+  const getTrackAtY = useCallback((y: number, clipType: ClipData['type']): string | null => {
+    const allowedTrackType = getAllowedTrackType(clipType)
+    
     for (const [trackId, element] of trackRefs.current) {
       const rect = element.getBoundingClientRect()
       if (y >= rect.top && y <= rect.bottom) {
-        return trackId
+        const track = tracks.find(t => t.id === trackId)
+        if (track && track.type === allowedTrackType) {
+          return trackId
+        }
       }
     }
     return null
-  }, [])
+  }, [tracks])
 
   const handleClipMouseDown = (e: React.MouseEvent, clip: ClipData) => {
     e.stopPropagation()
@@ -61,6 +73,7 @@ export function Timeline({
     
     setDragState({
       clipId: clip.id,
+      clipType: clip.type,
       originalTrackId: clip.trackId,
       startX: e.clientX,
       originalStartTime: clip.startTime,
@@ -76,7 +89,7 @@ export function Timeline({
       const deltaX = e.clientX - dragState.startX
       const deltaTime = deltaX / zoom
       const newStartTime = Math.max(0, dragState.originalStartTime + deltaTime)
-      const newTrackId = getTrackAtY(e.clientY) || dragState.currentTrackId
+      const newTrackId = getTrackAtY(e.clientY, dragState.clipType) || dragState.currentTrackId
       
       setDragState(prev => prev ? { 
         ...prev, 
@@ -90,7 +103,7 @@ export function Timeline({
         const deltaX = e.clientX - dragState.startX
         const deltaTime = deltaX / zoom
         const newStartTime = Math.max(0, dragState.originalStartTime + deltaTime)
-        const newTrackId = getTrackAtY(e.clientY) || dragState.originalTrackId
+        const newTrackId = getTrackAtY(e.clientY, dragState.clipType) || dragState.originalTrackId
         
         const hasMoved = Math.abs(deltaTime) > 0.05
         const trackChanged = newTrackId !== dragState.originalTrackId
