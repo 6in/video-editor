@@ -278,6 +278,7 @@ export function Timeline({
                           backgroundColor: getClipColor(clip.type),
                         }}
                         onMouseDown={(e) => handleClipMouseDown(e, clip, 'move')}
+                        onClick={(e) => e.stopPropagation()}
                       >
                         {/* Trim start handle - always visible when selected */}
                         <div
