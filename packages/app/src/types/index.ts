@@ -76,6 +76,7 @@ export interface ClipProperties {
   strokeColor?: string
   strokeWidth?: number
   fillColor?: string
+  borderRadius?: number
   posX?: number
   posY?: number
 }

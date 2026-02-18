@@ -1,0 +1,28 @@
+import type { ClipProperties, ClipType } from '@/types'
+
+export interface Overlay {
+  id: string
+  type: ClipType
+  x: number
+  y: number
+  width: number
+  height: number
+  properties: ClipProperties
+}
+
+export interface OverlayEditorProps {
+  overlays: Overlay[]
+  selectedId: string | null
+  width: number
+  height: number
+  onSelect: (id: string | null) => void
+  onUpdate: (id: string, updates: Partial<Overlay>) => void
+  onDoubleClick?: (id: string) => void
+}
+
+export interface HandlePosition {
+  x: number
+  y: number
+  cursor: string
+  type: 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'arrow-start' | 'arrow-end'
+}
