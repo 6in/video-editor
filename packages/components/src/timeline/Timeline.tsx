@@ -5,7 +5,7 @@ import type { Track, ClipData } from './types'
 
 type DragMode = 'move' | 'trim-start' | 'trim-end'
 
-const SNAP_THRESHOLD_PX = 10
+const SNAP_THRESHOLD_PX = 8
 
 export interface TimelineProps {
   tracks: Track[]
@@ -183,12 +183,16 @@ export function Timeline({
           currentDuration: newDuration,
         } : null)
       } else if (state.mode === 'trim-end') {
-        let endTime = state.originalStartTime + state.originalDuration - deltaTime
+        let newDuration = state.originalDuration + deltaTime
+        const endTime = state.originalStartTime + newDuration
         const snap = snapToNearest(endTime, state.clipId)
-        endTime = snap.time
-        setSnapLine(snap.snapped ? snap.time : null)
-        
-        const newDuration = Math.max(0.5, endTime - state.originalStartTime)
+        if (snap.snapped) {
+          newDuration = snap.time - state.originalStartTime
+          setSnapLine(snap.time)
+        } else {
+          setSnapLine(null)
+        }
+        newDuration = Math.max(0.5, newDuration)
         
         setDragState(prev => prev ? {
           ...prev,
@@ -215,6 +219,7 @@ export function Timeline({
         if (hasMoved || trackChanged) {
           onClipMove?.(state.clipId, newStartTime, newTrackId)
         }
+        onTimeChange?.(newStartTime)
       } else {
         const timeChanged = state.currentStartTime !== state.originalStartTime ||
           state.currentDuration !== state.originalDuration
@@ -327,7 +332,7 @@ export function Timeline({
                         className={clsx(
                           'absolute top-1 bottom-1 rounded group',
                           isDragging ? 'cursor-grabbing' : 'cursor-grab',
-                          'transition-all',
+                          isDragging ? '' : 'transition-all',
                           isSelected && 'ring-2 ring-yellow-400 shadow-sm shadow-yellow-400/20',
                           isDragging && !isTrimming && 'ring-2 ring-yellow-400 shadow-lg shadow-yellow-400/30 z-10',
                           isTrimming && 'ring-2 ring-cyan-400 shadow-lg shadow-cyan-400/30 z-10',
