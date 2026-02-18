@@ -5,6 +5,8 @@ import type { Track, ClipData } from './types'
 
 type DragMode = 'move' | 'trim-start' | 'trim-end'
 
+const SNAP_THRESHOLD_PX = 10
+
 export interface TimelineProps {
   tracks: Track[]
   duration: number
@@ -12,6 +14,7 @@ export interface TimelineProps {
   zoom: number
   isPlaying: boolean
   selectedClipId?: string | null
+  snapEnabled?: boolean
   onPlayPause?: () => void
   onClipSelect?: (clipId: string | null) => void
   onTimeChange?: (time: number) => void
@@ -26,6 +29,7 @@ export function Timeline({
   zoom,
   isPlaying,
   selectedClipId,
+  snapEnabled = true,
   onPlayPause,
   onClipSelect,
   onTimeChange,
@@ -47,6 +51,7 @@ export function Timeline({
     currentDuration: number
     currentTrackId: string
   } | null>(null)
+  const [snapLine, setSnapLine] = useState<number | null>(null)
   
   const dragStateRef = useRef(dragState)
   dragStateRef.current = dragState
@@ -78,6 +83,46 @@ export function Timeline({
     return null
   }, [tracks])
 
+  const getSnapPoints = useCallback((excludeClipId: string): number[] => {
+    const points: number[] = []
+    
+    tracks.forEach(track => {
+      track.clips.forEach(clip => {
+        if (clip.id === excludeClipId) return
+        points.push(clip.startTime)
+        points.push(clip.startTime + clip.duration)
+      })
+    })
+    
+    points.push(currentTime)
+    
+    return points
+  }, [tracks, currentTime])
+
+  const snapToNearest = useCallback((time: number, excludeClipId: string): { snapped: boolean; time: number } => {
+    if (!snapEnabled) return { snapped: false, time }
+    
+    const threshold = SNAP_THRESHOLD_PX / zoom
+    const snapPoints = getSnapPoints(excludeClipId)
+    
+    let nearestPoint: number | null = null
+    let minDistance = Infinity
+    
+    for (const point of snapPoints) {
+      const distance = Math.abs(time - point)
+      if (distance < threshold && distance < minDistance) {
+        minDistance = distance
+        nearestPoint = point
+      }
+    }
+    
+    if (nearestPoint !== null) {
+      return { snapped: true, time: nearestPoint }
+    }
+    
+    return { snapped: false, time }
+  }, [snapEnabled, getSnapPoints, zoom])
+
   const handleClipMouseDown = (e: React.MouseEvent, clip: ClipData, mode: DragMode = 'move') => {
     e.stopPropagation()
     e.preventDefault()
@@ -96,6 +141,7 @@ export function Timeline({
       currentDuration: clip.duration,
       currentTrackId: clip.trackId,
     })
+    setSnapLine(null)
   }
 
   useEffect(() => {
@@ -109,8 +155,12 @@ export function Timeline({
       const deltaTime = deltaX / zoom
 
       if (state.mode === 'move') {
-        const newStartTime = Math.max(0, state.originalStartTime + deltaTime)
+        let newStartTime = Math.max(0, state.originalStartTime + deltaTime)
         const newTrackId = getTrackAtY(e.clientY, state.clipType) || state.currentTrackId
+        
+        const snap = snapToNearest(newStartTime, state.clipId)
+        newStartTime = snap.time
+        setSnapLine(snap.snapped ? snap.time : null)
         
         setDragState(prev => prev ? { 
           ...prev, 
@@ -118,18 +168,27 @@ export function Timeline({
           currentTrackId: newTrackId,
         } : null)
       } else if (state.mode === 'trim-start') {
-        const newStartTime = Math.max(0, state.originalStartTime + deltaTime)
+        let newStartTime = Math.max(0, state.originalStartTime + deltaTime)
         const maxStartTime = state.originalStartTime + state.originalDuration - 0.5
-        const clampedStartTime = Math.min(newStartTime, maxStartTime)
-        const newDuration = state.originalDuration - (clampedStartTime - state.originalStartTime)
+        
+        const snap = snapToNearest(newStartTime, state.clipId)
+        newStartTime = Math.min(snap.time, maxStartTime)
+        setSnapLine(snap.snapped ? snap.time : null)
+        
+        const newDuration = state.originalDuration - (newStartTime - state.originalStartTime)
         
         setDragState(prev => prev ? {
           ...prev,
-          currentStartTime: clampedStartTime,
+          currentStartTime: newStartTime,
           currentDuration: newDuration,
         } : null)
       } else if (state.mode === 'trim-end') {
-        const newDuration = Math.max(0.5, state.originalDuration + deltaTime)
+        let endTime = state.originalStartTime + state.originalDuration - deltaTime
+        const snap = snapToNearest(endTime, state.clipId)
+        endTime = snap.time
+        setSnapLine(snap.snapped ? snap.time : null)
+        
+        const newDuration = Math.max(0.5, endTime - state.originalStartTime)
         
         setDragState(prev => prev ? {
           ...prev,
@@ -142,6 +201,7 @@ export function Timeline({
       const state = dragStateRef.current
       if (!state) {
         setDragState(null)
+        setSnapLine(null)
         return
       }
 
@@ -164,6 +224,7 @@ export function Timeline({
         }
       }
       setDragState(null)
+      setSnapLine(null)
     }
 
     document.addEventListener('mousemove', handleMouseMove)
@@ -173,7 +234,7 @@ export function Timeline({
       document.removeEventListener('mousemove', handleMouseMove)
       document.removeEventListener('mouseup', handleMouseUp)
     }
-  }, [dragState, zoom, onClipMove, onClipTrim, getTrackAtY])
+  }, [dragState, zoom, onClipMove, onClipTrim, getTrackAtY, snapToNearest])
 
   const handleTrackClick = () => {
     if (!dragState) {
@@ -280,7 +341,6 @@ export function Timeline({
                         onMouseDown={(e) => handleClipMouseDown(e, clip, 'move')}
                         onClick={(e) => e.stopPropagation()}
                       >
-                        {/* Trim start handle - always visible when selected */}
                         <div
                           className={clsx(
                             'absolute left-0 top-0 bottom-0 w-2 cursor-ew-resize rounded-l',
@@ -289,12 +349,10 @@ export function Timeline({
                           onMouseDown={(e) => handleClipMouseDown(e, clip, 'trim-start')}
                         />
                         
-                        {/* Clip content */}
                         <span className="text-xs text-white px-2 truncate block leading-10 pointer-events-none">
                           {clip.type}
                         </span>
                         
-                        {/* Trim end handle - always visible when selected */}
                         <div
                           className={clsx(
                             'absolute right-0 top-0 bottom-0 w-2 cursor-ew-resize rounded-r',
@@ -311,6 +369,15 @@ export function Timeline({
           })}
         </div>
 
+        {/* Snap line */}
+        {snapLine !== null && (
+          <div
+            className="absolute top-0 bottom-0 w-0.5 bg-green-400 pointer-events-none z-20"
+            style={{ left: 128 + snapLine * zoom - scrollLeft }}
+          />
+        )}
+
+        {/* Playhead */}
         <div
           className="absolute top-0 bottom-0 w-0.5 bg-red-500 pointer-events-none"
           style={{ left: 128 + currentTime * zoom - scrollLeft }}

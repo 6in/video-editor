@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # Kill existing Storybook processes
-pkill -f "storybook dev" 2>/dev/null || true
+pkill -f "pnpm storybook" 2>/dev/null || true
 sleep 1
 
 # Start Storybook in background
