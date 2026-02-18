@@ -14,6 +14,7 @@ export interface TimelineProps {
   selectedClipId?: string | null
   onPlayPause?: () => void
   onClipSelect?: (clipId: string | null) => void
+  onTimeChange?: (time: number) => void
   onClipMove?: (clipId: string, newStartTime: number, newTrackId?: string) => void
   onClipTrim?: (clipId: string, newStartTime: number, newDuration: number) => void
 }
@@ -27,6 +28,7 @@ export function Timeline({
   selectedClipId,
   onPlayPause,
   onClipSelect,
+  onTimeChange,
   onClipMove,
   onClipTrim,
 }: TimelineProps) {
@@ -80,6 +82,7 @@ export function Timeline({
     e.stopPropagation()
     e.preventDefault()
     onClipSelect?.(clip.id)
+    onTimeChange?.(clip.startTime)
     
     setDragState({
       mode,

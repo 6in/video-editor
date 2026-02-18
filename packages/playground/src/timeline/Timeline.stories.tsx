@@ -70,6 +70,7 @@ const sampleTracks: Track[] = [
 function InteractiveTimeline() {
   const [tracks, setTracks] = useState(sampleTracks)
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null)
+  const [currentTime, setCurrentTime] = useState(5)
 
   const handleClipMove = (clipId: string, newStartTime: number, newTrackId?: string) => {
     setTracks(prev => {
@@ -108,16 +109,17 @@ function InteractiveTimeline() {
       <Timeline
         tracks={tracks}
         duration={60}
-        currentTime={5}
+        currentTime={currentTime}
         zoom={30}
         isPlaying={false}
         selectedClipId={selectedClipId}
         onClipSelect={setSelectedClipId}
+        onTimeChange={setCurrentTime}
         onClipMove={handleClipMove}
         onClipTrim={handleClipTrim}
       />
       <div className="p-2 text-sm text-gray-500 bg-gray-800">
-        Drag clips to move • Drag edges to trim
+        Drag clips to move • Drag edges to trim • Click to select
       </div>
     </div>
   )
