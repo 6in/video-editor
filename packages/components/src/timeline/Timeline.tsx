@@ -255,6 +255,7 @@ export function Timeline({
                     const isDragging = dragState?.clipId === clip.id
                     const isOnDifferentTrack = isDragging && dragState.currentTrackId !== dragState.originalTrackId
                     const isTrimming = isDragging && dragState.mode !== 'move'
+                    const isSelected = clip.id === selectedClipId && !isDragging
                     
                     return (
                       <div
@@ -262,8 +263,8 @@ export function Timeline({
                         className={clsx(
                           'absolute top-1 bottom-1 rounded group',
                           isDragging ? 'cursor-grabbing' : 'cursor-grab',
-                          'transition-shadow',
-                          clip.id === selectedClipId && !isDragging && 'ring-2 ring-white',
+                          'transition-all',
+                          isSelected && 'ring-2 ring-blue-400 bg-opacity-90',
                           isDragging && !isTrimming && 'ring-2 ring-yellow-400 shadow-lg shadow-yellow-400/30 z-10',
                           isTrimming && 'ring-2 ring-cyan-400 shadow-lg shadow-cyan-400/30 z-10',
                           isOnDifferentTrack && 'ring-blue-400 shadow-blue-400/30'
@@ -275,9 +276,12 @@ export function Timeline({
                         }}
                         onMouseDown={(e) => handleClipMouseDown(e, clip, 'move')}
                       >
-                        {/* Trim start handle */}
+                        {/* Trim start handle - always visible when selected */}
                         <div
-                          className="absolute left-0 top-0 bottom-0 w-2 cursor-ew-resize hover:bg-white/30 rounded-l"
+                          className={clsx(
+                            'absolute left-0 top-0 bottom-0 w-2 cursor-ew-resize rounded-l',
+                            isSelected ? 'bg-white/20' : 'hover:bg-white/30'
+                          )}
                           onMouseDown={(e) => handleClipMouseDown(e, clip, 'trim-start')}
                         />
                         
@@ -286,9 +290,12 @@ export function Timeline({
                           {clip.type}
                         </span>
                         
-                        {/* Trim end handle */}
+                        {/* Trim end handle - always visible when selected */}
                         <div
-                          className="absolute right-0 top-0 bottom-0 w-2 cursor-ew-resize hover:bg-white/30 rounded-r"
+                          className={clsx(
+                            'absolute right-0 top-0 bottom-0 w-2 cursor-ew-resize rounded-r',
+                            isSelected ? 'bg-white/20' : 'hover:bg-white/30'
+                          )}
                           onMouseDown={(e) => handleClipMouseDown(e, clip, 'trim-end')}
                         />
                       </div>
