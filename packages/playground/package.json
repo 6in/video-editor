@@ -7,6 +7,7 @@
     "build-storybook": "storybook build"
   },
   "dependencies": {
+    "@movie-editor/app": "workspace:*",
     "@movie-editor/components": "workspace:*",
     "lucide-react": "^0.574.0",
     "react": "^19.2.0",

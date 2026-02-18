@@ -152,6 +152,9 @@ importers:
 
   packages/playground:
     dependencies:
+      '@movie-editor/app':
+        specifier: workspace:*
+        version: link:../app
       '@movie-editor/components':
         specifier: workspace:*
         version: link:../components
