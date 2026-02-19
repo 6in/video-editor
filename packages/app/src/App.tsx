@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useRef } from 'react'
+import { useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { useProjectStore } from './stores/projectStore'
 import { useTimelineStore } from './stores/timelineStore'
 import { ProjectList } from './components/ProjectList'
@@ -8,9 +8,11 @@ import { ExportButton } from './components/ExportButton'
 import { Timeline } from '@movie-editor/components'
 import { videoManager } from './lib/video-manager'
 import { Recorder, type RecordingResult, type AudioDevice, formatRecordTime } from './lib/recorder'
-import { 
-  loadEditData, saveEditData, saveRecordingBlob, loadRecordingBlob 
+import {
+  loadEditData, saveEditData, saveRecordingBlob, loadRecordingBlob
 } from './lib/storage/project-store'
+import { getTransform, toVideo, sizeToVideo } from './lib/coordinates'
+import type { OverlayTiming } from './lib/export'
 import type { Overlay } from './components/OverlayEditor/types'
 import type { OverlayData, EditData, CutRegion, ClipProperties } from './types'
 import type { Track, ClipData } from '@movie-editor/components'
@@ -48,6 +50,8 @@ function Editor() {
   const [isSaving, setIsSaving] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [isRecording, setIsRecording] = useState(false)
+  const [nativeVideoWidth, setNativeVideoWidth] = useState(640)
+  const [nativeVideoHeight, setNativeVideoHeight] = useState(360)
   const [timelineHeight, setTimelineHeight] = useState(DEFAULT_TIMELINE_HEIGHT)
   const loadedProjectIdRef = useRef<string | null>(null)
   const [audioDevices, setAudioDevices] = useState<AudioDevice[]>([])
@@ -103,9 +107,10 @@ function Editor() {
         timelineDuration: editData.timeline.totalDuration
       })
       
-      if (editData.overlays && editData.overlays.length > 0) {
-        setOverlays(editData.overlays as Overlay[])
-        console.log('🎨 Restored overlays:', editData.overlays.length)
+      // Overlay restoration is deferred until after video loads (for coordinate migration)
+      let pendingOverlays = editData.overlays as Overlay[] | null
+      if (!pendingOverlays || pendingOverlays.length === 0) {
+        pendingOverlays = null
       }
       
       if (editData.timeline.tracks.length > 0) {
@@ -182,10 +187,55 @@ function Editor() {
         const id = `project-${currentProject.id}-recording`
         console.log('📹 Loading recording blob into video:', { blobSize: blob.size })
         await videoManager.loadVideo(id, blob)
+        const loadedVideo = videoManager.getVideo(id)
+        if (loadedVideo) {
+          setNativeVideoWidth(loadedVideo.videoWidth)
+          setNativeVideoHeight(loadedVideo.videoHeight)
+          console.log('📐 Native video size:', loadedVideo.videoWidth, 'x', loadedVideo.videoHeight)
+
+          // Migrate old overlays from display space to video space
+          if (pendingOverlays && editData.overlayCoordSpace !== 'video') {
+            const mt = getTransform(width, height, loadedVideo.videoWidth, loadedVideo.videoHeight)
+            pendingOverlays = pendingOverlays.map(o => {
+              const vp = toVideo(o.x, o.y, mt)
+              return {
+                ...o,
+                x: vp.x,
+                y: vp.y,
+                width: sizeToVideo(o.width, mt),
+                height: sizeToVideo(o.height, mt),
+                properties: {
+                  ...o.properties,
+                  ...(o.properties.fontSize != null && { fontSize: sizeToVideo(o.properties.fontSize, mt) }),
+                  ...(o.properties.strokeWidth != null && { strokeWidth: sizeToVideo(o.properties.strokeWidth, mt) }),
+                  ...(o.properties.arrowWidth != null && { arrowWidth: sizeToVideo(o.properties.arrowWidth, mt) }),
+                  ...(o.properties.borderRadius != null && { borderRadius: sizeToVideo(o.properties.borderRadius, mt) }),
+                  ...(o.properties.x1 != null && { x1: sizeToVideo(o.properties.x1, mt) }),
+                  ...(o.properties.y1 != null && { y1: sizeToVideo(o.properties.y1, mt) }),
+                  ...(o.properties.x2 != null && { x2: sizeToVideo(o.properties.x2, mt) }),
+                  ...(o.properties.y2 != null && { y2: sizeToVideo(o.properties.y2, mt) }),
+                },
+              }
+            }) as Overlay[]
+            console.log('🔄 Migrated overlays from display space to video space')
+          }
+        }
+
+        // Restore overlays (migrated or as-is)
+        if (pendingOverlays) {
+          setOverlays(pendingOverlays)
+          console.log('🎨 Restored overlays:', pendingOverlays.length)
+        }
+
         setVideoId(id)
         setRecording({ blob, duration: editData.videoDuration || 0 })
         console.log('✅ Video and recording restored')
       } else {
+        // No video - restore overlays as-is (they'll be in display space = video space since defaults match)
+        if (pendingOverlays) {
+          setOverlays(pendingOverlays)
+          console.log('🎨 Restored overlays (no video):', pendingOverlays.length)
+        }
         console.log('⚠️ No recording blob found for this project')
       }
     } catch (error) {
@@ -239,18 +289,27 @@ useEffect(() => {
   }
 
   const addOverlay = (type: 'rect' | 'arrow' | 'text') => {
+    const t = getTransform(width, height, nativeVideoWidth, nativeVideoHeight)
+
+    // Initial position in display space, converted to video space
+    const displayX = 100 + Math.random() * 200
+    const displayY = 100 + Math.random() * 100
+    const vp = toVideo(displayX, displayY, t)
+    const vw = sizeToVideo(150, t)
+    const vh = sizeToVideo(80, t)
+
     const newOverlay: Overlay = {
       id: `${type}-${Date.now()}`,
       type,
-      x: 100 + Math.random() * 200,
-      y: 100 + Math.random() * 100,
-      width: 150,
-      height: 80,
+      x: vp.x,
+      y: vp.y,
+      width: vw,
+      height: vh,
       properties: type === 'rect'
-        ? { strokeColor: '#ff0000', strokeWidth: 3, fillColor: 'rgba(255,0,0,0.2)', borderRadius: 8 }
+        ? { strokeColor: '#ff0000', strokeWidth: sizeToVideo(3, t), fillColor: 'rgba(255,0,0,0.2)', borderRadius: sizeToVideo(8, t) }
         : type === 'arrow'
-        ? { x1: 0, y1: 0, x2: 150, y2: 80, arrowColor: '#ffff00', arrowWidth: 4 }
-        : { text: 'Text', fontSize: 24, fontColor: '#ffffff' },
+        ? { x1: 0, y1: 0, x2: vw, y2: vh, arrowColor: '#ffff00', arrowWidth: sizeToVideo(4, t) }
+        : { text: 'Text', fontSize: sizeToVideo(24, t), fontColor: '#ffffff' },
     }
     setOverlays(prev => [...prev, newOverlay])
 
@@ -338,6 +397,7 @@ useEffect(() => {
         },
         overlays: overlayData,
         videoDuration: recording?.duration,
+        overlayCoordSpace: 'video' as const,
       }
       
       console.log('💾 About to save editData:', {
@@ -449,11 +509,18 @@ useEffect(() => {
       // Delay setting videoId to let the video element fully prepare for rendering
       await new Promise(resolve => setTimeout(resolve, 300))
 
+      // Get native video dimensions before setting videoId
+      const video = videoManager.getVideo(id)
+      if (video) {
+        setNativeVideoWidth(video.videoWidth)
+        setNativeVideoHeight(video.videoHeight)
+        console.log('📐 Native video size:', video.videoWidth, 'x', video.videoHeight)
+      }
+
       setVideoId(id)
       console.log('📼 Video ID set:', id)
-      
+
       // Check loaded video
-      const video = videoManager.getVideo(id)
       console.log('🎥 Video element:', {
         src: video?.src,
         duration: video?.duration,
@@ -537,6 +604,38 @@ useEffect(() => {
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [selectedId, fps, isPlaying, currentTime])
+
+  // Filter overlays by currentTime: only show overlays whose timeline clip is active
+  const visibleOverlays = useMemo(() => {
+    const tracks = getTracks()
+    const activeOverlayIds = new Set<string>()
+    for (const track of tracks) {
+      if (track.type !== 'overlay') continue
+      for (const clip of track.clips) {
+        if (currentTime >= clip.startTime && currentTime < clip.startTime + clip.duration) {
+          activeOverlayIds.add(clip.sourceFileId)
+        }
+      }
+    }
+    return overlays.filter(o => activeOverlayIds.has(o.id))
+  }, [overlays, currentTime, getTracks])
+
+  // Compute overlay timings for export (maps each overlay to its clip's time range)
+  const overlayTimings = useMemo((): OverlayTiming[] => {
+    const tracks = getTracks()
+    const timings: OverlayTiming[] = []
+    for (const track of tracks) {
+      if (track.type !== 'overlay') continue
+      for (const clip of track.clips) {
+        timings.push({
+          overlayId: clip.sourceFileId,
+          startTime: clip.startTime,
+          endTime: clip.startTime + clip.duration,
+        })
+      }
+    }
+    return timings
+  }, [getTracks, timeline.tracks])
 
   const formatTime = (seconds: number) => {
     const m = Math.floor(seconds / 60)
@@ -705,10 +804,12 @@ useEffect(() => {
                   
                   {videoId && (
                     <OverlayEditor
-                      overlays={overlays}
+                      overlays={visibleOverlays}
                       selectedId={selectedId}
                       width={width}
                       height={height}
+                      videoWidth={nativeVideoWidth}
+                      videoHeight={nativeVideoHeight}
                       onSelect={setSelectedId}
                       onUpdate={handleOverlayUpdate}
                     />
@@ -808,6 +909,7 @@ useEffect(() => {
             <ExportButton
               videoBlob={recording?.blob || null}
               overlays={overlays}
+              overlayTimings={overlayTimings}
               duration={recording?.duration || 0}
             />
           )}

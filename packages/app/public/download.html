@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>ダウンロード中...</title></head>
+<body>
+<p id="status">ダウンロード準備中...</p>
+<script>
+(async () => {
+  const params = new URLSearchParams(location.search);
+  const key = params.get('key');
+  const fileName = params.get('name') || 'export.mp4';
+  if (!key) { document.getElementById('status').textContent = 'エラー: キーが指定されていません'; return; }
+
+  try {
+    const db = await new Promise((resolve, reject) => {
+      const req = indexedDB.open('export-downloads', 1);
+      req.onupgradeneeded = () => req.result.createObjectStore('blobs');
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+
+    const blob = await new Promise((resolve, reject) => {
+      const tx = db.transaction('blobs', 'readonly');
+      const req = tx.objectStore('blobs').get(key);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+
+    if (!blob) { document.getElementById('status').textContent = 'エラー: データが見つかりません'; return; }
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+
+    document.getElementById('status').textContent = 'ダウンロードが開始されました。このタブを閉じてください。';
+
+    // Clean up IndexedDB
+    const txDel = db.transaction('blobs', 'readwrite');
+    txDel.objectStore('blobs').delete(key);
+
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  } catch (e) {
+    document.getElementById('status').textContent = 'エラー: ' + e.message;
+  }
+})();
+</script>
+</body>
+</html>

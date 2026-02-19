@@ -42,3 +42,5 @@ coverage/
 # Font cache
 public/fonts/*.otf
 public/fonts/*.ttf
+
+.playwright-mcp/

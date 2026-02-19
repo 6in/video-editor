@@ -1,29 +1,47 @@
-import { useState } from 'react'
-import { Loader2, Film, Image } from 'lucide-react'
+import { useState, useRef } from 'react'
+import { Loader2, Film, Image, Download } from 'lucide-react'
 import { loadFFmpeg } from '@/lib/ffmpeg'
-import { exportVideo, exportGif, type ExportProgress } from '@/lib/export'
+import { exportVideo, exportGif, type ExportProgress, type OverlayTiming } from '@/lib/export'
 import type { Overlay } from '@/components/OverlayEditor/types'
 
 export interface ExportButtonProps {
   videoBlob: Blob | null
   overlays: Overlay[]
+  overlayTimings?: OverlayTiming[]
   duration: number
   onExportComplete?: (blob: Blob, type: 'mp4' | 'gif') => void
+}
+
+function triggerDownload(blob: Blob, fileName: string) {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = fileName
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  setTimeout(() => URL.revokeObjectURL(url), 10000)
 }
 
 export function ExportButton({
   videoBlob,
   overlays,
+  overlayTimings,
   duration,
   onExportComplete,
 }: ExportButtonProps) {
   const [progress, setProgress] = useState<ExportProgress | null>(null)
   const [exportType, setExportType] = useState<'mp4' | 'gif' | null>(null)
+  const exportedBlobRef = useRef<Blob | null>(null)
+  const exportedFileNameRef = useRef<string>('')
   const isExporting = progress !== null && progress.phase !== 'complete' && progress.phase !== 'error'
   const isDisabled = !videoBlob || isExporting
 
   const handleExport = async (type: 'mp4' | 'gif') => {
     if (!videoBlob || isExporting) return
+
+    exportedBlobRef.current = null
+    exportedFileNameRef.current = ''
 
     try {
       setExportType(type)
@@ -32,7 +50,7 @@ export function ExportButton({
       const ffmpeg = await loadFFmpeg({
         onLog: (msg) => console.log('[FFmpeg]', msg),
       })
-      
+
       setProgress({ phase: 'loading', progress: 10, message: '動画を処理中...' })
 
       let blob: Blob
@@ -40,6 +58,7 @@ export function ExportButton({
         blob = await exportVideo(ffmpeg, {
           videoBlob,
           overlays,
+          overlayTimings,
           duration,
           onProgress: setProgress,
         })
@@ -47,6 +66,7 @@ export function ExportButton({
         blob = await exportGif(ffmpeg, {
           videoBlob,
           overlays,
+          overlayTimings,
           duration,
           fps: 10,
           scale: 480,
@@ -54,13 +74,9 @@ export function ExportButton({
         })
       }
 
-      // Download
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `export-${Date.now()}.${type}`
-      a.click()
-      URL.revokeObjectURL(url)
+      const ext = type === 'mp4' ? 'mp4' : 'gif'
+      exportedBlobRef.current = blob
+      exportedFileNameRef.current = `export-${Date.now()}.${ext}`
 
       onExportComplete?.(blob, type)
     } catch (error) {
@@ -73,7 +89,16 @@ export function ExportButton({
     }
   }
 
+  const handleDownload = () => {
+    const blob = exportedBlobRef.current
+    const fileName = exportedFileNameRef.current
+    if (!blob || !fileName) return
+    triggerDownload(blob, fileName)
+  }
+
   const resetProgress = () => {
+    exportedBlobRef.current = null
+    exportedFileNameRef.current = ''
     setProgress(null)
     setExportType(null)
   }
@@ -159,7 +184,25 @@ export function ExportButton({
               </div>
             )}
 
-            {(progress.phase === 'complete' || progress.phase === 'error') && (
+            {progress.phase === 'complete' && (
+              <div className="mt-4 flex gap-3">
+                <button
+                  onClick={handleDownload}
+                  className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded font-medium text-sm"
+                >
+                  <Download className="w-4 h-4" />
+                  ダウンロード
+                </button>
+                <button
+                  onClick={resetProgress}
+                  className="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded text-sm"
+                >
+                  閉じる
+                </button>
+              </div>
+            )}
+
+            {progress.phase === 'error' && (
               <button
                 onClick={resetProgress}
                 className="mt-3 px-4 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded text-sm"

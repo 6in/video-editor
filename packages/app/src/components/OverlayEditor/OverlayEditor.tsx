@@ -1,14 +1,17 @@
-import { useRef, useState, useCallback, useEffect } from 'react'
+import { useRef, useState, useCallback, useEffect, useMemo } from 'react'
 import type { Overlay, OverlayEditorProps, HandlePosition } from './types'
+import { getTransform, toDisplay, toVideo, sizeToDisplay, sizeToVideo, type CoordinateTransform } from '@/lib/coordinates'
 
 const HANDLE_SIZE = 8
-const MIN_SIZE = 20
+const MIN_SIZE_DISPLAY = 20
 
 export function OverlayEditor({
   overlays,
   selectedId,
   width,
   height,
+  videoWidth,
+  videoHeight,
   onSelect,
   onUpdate,
   onDoubleClick,
@@ -24,9 +27,19 @@ export function OverlayEditor({
     handleType?: HandlePosition['type']
   } | null>(null)
 
+  const transform = useMemo(
+    () => getTransform(width, height, videoWidth, videoHeight),
+    [width, height, videoWidth, videoHeight]
+  )
+
+  const minSizeVideo = useMemo(
+    () => sizeToVideo(MIN_SIZE_DISPLAY, transform),
+    [transform]
+  )
+
   const getHandles = useCallback((overlay: Overlay): HandlePosition[] => {
     const { x, y, width: w, height: h, type, properties } = overlay
-    
+
     if (type === 'arrow') {
       const x1 = properties.x1 ?? 0
       const y1 = properties.y1 ?? 0
@@ -37,7 +50,7 @@ export function OverlayEditor({
         { x: x + x2, y: y + y2, cursor: 'grab', type: 'arrow-end' },
       ]
     }
-    
+
     return [
       { x: x, y: y, cursor: 'nw-resize', type: 'nw' },
       { x: x + w / 2, y: y, cursor: 'n-resize', type: 'n' },
@@ -61,46 +74,50 @@ export function OverlayEditor({
 
     overlays.forEach((overlay) => {
       const isSelected = overlay.id === selectedId
-      renderOverlay(ctx, overlay, isSelected)
+      renderOverlay(ctx, overlay, isSelected, transform)
 
       if (isSelected) {
-        renderHandles(ctx, getHandles(overlay))
+        renderHandles(ctx, getHandles(overlay), transform)
       }
     })
-  }, [overlays, selectedId, width, height, getHandles])
+  }, [overlays, selectedId, width, height, getHandles, transform])
 
   useEffect(() => {
     render()
   }, [render])
 
-  const getOverlayAt = useCallback((x: number, y: number): Overlay | null => {
+  const getOverlayAt = useCallback((vx: number, vy: number): Overlay | null => {
     for (let i = overlays.length - 1; i >= 0; i--) {
       const o = overlays[i]
-      if (x >= o.x && x <= o.x + o.width && y >= o.y && y <= o.y + o.height) {
+      if (vx >= o.x && vx <= o.x + o.width && vy >= o.y && vy <= o.y + o.height) {
         return o
       }
     }
     return null
   }, [overlays])
 
-  const getHandleAt = useCallback((overlay: Overlay, x: number, y: number): HandlePosition | null => {
+  const getHandleAt = useCallback((overlay: Overlay, vx: number, vy: number): HandlePosition | null => {
+    const hitRadius = sizeToVideo(HANDLE_SIZE, transform)
     for (const handle of getHandles(overlay)) {
-      if (Math.abs(x - handle.x) <= HANDLE_SIZE && Math.abs(y - handle.y) <= HANDLE_SIZE) {
+      if (Math.abs(vx - handle.x) <= hitRadius && Math.abs(vy - handle.y) <= hitRadius) {
         return handle
       }
     }
     return null
-  }, [getHandles])
+  }, [getHandles, transform])
 
   const handleMouseDown = (e: React.MouseEvent) => {
     const rect = canvasRef.current?.getBoundingClientRect()
     if (!rect) return
 
-    const x = e.clientX - rect.left
-    const y = e.clientY - rect.top
+    const displayX = e.clientX - rect.left
+    const displayY = e.clientY - rect.top
+    const vp = toVideo(displayX, displayY, transform)
+    const x = vp.x
+    const y = vp.y
 
     const selected = selectedId ? overlays.find(o => o.id === selectedId) : null
-    
+
     if (selected) {
       const handle = getHandleAt(selected, x, y)
       if (handle) {
@@ -154,14 +171,15 @@ export function OverlayEditor({
     const rect = canvasRef.current?.getBoundingClientRect()
     if (!rect) return
 
-    const x = e.clientX - rect.left
-    const y = e.clientY - rect.top
-    const deltaX = x - dragState.startX
-    const deltaY = y - dragState.startY
+    const displayX = e.clientX - rect.left
+    const displayY = e.clientY - rect.top
+    const vp = toVideo(displayX, displayY, transform)
+    const deltaX = vp.x - dragState.startX
+    const deltaY = vp.y - dragState.startY
 
     if (dragState.type === 'move') {
-      const newX = Math.max(0, Math.min(width - dragState.overlayStart.width, dragState.overlayStart.x + deltaX))
-      const newY = Math.max(0, Math.min(height - dragState.overlayStart.height, dragState.overlayStart.y + deltaY))
+      const newX = Math.max(0, Math.min(videoWidth - dragState.overlayStart.width, dragState.overlayStart.x + deltaX))
+      const newY = Math.max(0, Math.min(videoHeight - dragState.overlayStart.height, dragState.overlayStart.y + deltaY))
       onUpdate(dragState.overlayId, { x: newX, y: newY })
     } else if (dragState.type === 'resize' && dragState.handleType) {
       const { handleType, overlayStart } = dragState
@@ -171,59 +189,59 @@ export function OverlayEditor({
       let newH = overlayStart.height
 
       if (handleType.includes('w')) {
-        newX = Math.min(overlayStart.x + deltaX, overlayStart.x + overlayStart.width - MIN_SIZE)
+        newX = Math.min(overlayStart.x + deltaX, overlayStart.x + overlayStart.width - minSizeVideo)
         newW = overlayStart.width - (newX - overlayStart.x)
       }
       if (handleType.includes('e')) {
-        newW = Math.max(MIN_SIZE, overlayStart.width + deltaX)
+        newW = Math.max(minSizeVideo, overlayStart.width + deltaX)
       }
       if (handleType.includes('n')) {
-        newY = Math.min(overlayStart.y + deltaY, overlayStart.y + overlayStart.height - MIN_SIZE)
+        newY = Math.min(overlayStart.y + deltaY, overlayStart.y + overlayStart.height - minSizeVideo)
         newH = overlayStart.height - (newY - overlayStart.y)
       }
       if (handleType.includes('s')) {
-        newH = Math.max(MIN_SIZE, overlayStart.height + deltaY)
+        newH = Math.max(minSizeVideo, overlayStart.height + deltaY)
       }
 
       newX = Math.max(0, newX)
       newY = Math.max(0, newY)
-      newW = Math.min(newW, width - newX)
-      newH = Math.min(newH, height - newY)
+      newW = Math.min(newW, videoWidth - newX)
+      newH = Math.min(newH, videoHeight - newY)
 
       onUpdate(dragState.overlayId, { x: newX, y: newY, width: newW, height: newH })
     } else if (dragState.type === 'arrow' && dragState.handleType && dragState.propertiesStart) {
       const { handleType, overlayStart, propertiesStart } = dragState
       const overlay = overlays.find(o => o.id === dragState.overlayId)
-      
+
       if (overlay && (handleType === 'arrow-start' || handleType === 'arrow-end')) {
         const absX1 = (propertiesStart.x1 ?? 0) + overlayStart.x
         const absY1 = (propertiesStart.y1 ?? 0) + overlayStart.y
         const absX2 = (propertiesStart.x2 ?? overlayStart.width) + overlayStart.x
         const absY2 = (propertiesStart.y2 ?? overlayStart.height) + overlayStart.y
-        
+
         let newAbsX1 = absX1
         let newAbsY1 = absY1
         let newAbsX2 = absX2
         let newAbsY2 = absY2
-        
+
         if (handleType === 'arrow-start') {
-          newAbsX1 = Math.max(0, Math.min(width, absX1 + deltaX))
-          newAbsY1 = Math.max(0, Math.min(height, absY1 + deltaY))
+          newAbsX1 = Math.max(0, Math.min(videoWidth, absX1 + deltaX))
+          newAbsY1 = Math.max(0, Math.min(videoHeight, absY1 + deltaY))
         } else {
-          newAbsX2 = Math.max(0, Math.min(width, absX2 + deltaX))
-          newAbsY2 = Math.max(0, Math.min(height, absY2 + deltaY))
+          newAbsX2 = Math.max(0, Math.min(videoWidth, absX2 + deltaX))
+          newAbsY2 = Math.max(0, Math.min(videoHeight, absY2 + deltaY))
         }
-        
+
         const minX = Math.min(newAbsX1, newAbsX2)
         const minY = Math.min(newAbsY1, newAbsY2)
         const maxX = Math.max(newAbsX1, newAbsX2)
         const maxY = Math.max(newAbsY1, newAbsY2)
-        
+
         onUpdate(dragState.overlayId, {
           x: minX,
           y: minY,
-          width: Math.max(MIN_SIZE, maxX - minX),
-          height: Math.max(MIN_SIZE, maxY - minY),
+          width: Math.max(minSizeVideo, maxX - minX),
+          height: Math.max(minSizeVideo, maxY - minY),
           properties: {
             ...overlay.properties,
             x1: newAbsX1 - minX,
@@ -244,10 +262,11 @@ export function OverlayEditor({
     const rect = canvasRef.current?.getBoundingClientRect()
     if (!rect) return
 
-    const x = e.clientX - rect.left
-    const y = e.clientY - rect.top
+    const displayX = e.clientX - rect.left
+    const displayY = e.clientY - rect.top
+    const vp = toVideo(displayX, displayY, transform)
 
-    const overlay = getOverlayAt(x, y)
+    const overlay = getOverlayAt(vp.x, vp.y)
     if (overlay && overlay.type === 'text') {
       onDoubleClick?.(overlay.id)
     }
@@ -269,23 +288,31 @@ export function OverlayEditor({
   )
 }
 
-function renderOverlay(ctx: CanvasRenderingContext2D, overlay: Overlay, isSelected: boolean) {
+function renderOverlay(
+  ctx: CanvasRenderingContext2D,
+  overlay: Overlay,
+  isSelected: boolean,
+  transform: CoordinateTransform
+) {
   const { type, x, y, width: w, height: h, properties } = overlay
+  const dp = toDisplay(x, y, transform)
+  const dw = sizeToDisplay(w, transform)
+  const dh = sizeToDisplay(h, transform)
 
   ctx.save()
 
   if (type === 'rect') {
     ctx.strokeStyle = properties.strokeColor || '#ffffff'
-    ctx.lineWidth = properties.strokeWidth || 2
-    const radius = properties.borderRadius || 0
-    
+    ctx.lineWidth = sizeToDisplay(properties.strokeWidth || 2, transform)
+    const radius = sizeToDisplay(properties.borderRadius || 0, transform)
+
     ctx.beginPath()
     if (radius > 0 && typeof ctx.roundRect === 'function') {
-      ctx.roundRect(x, y, w, h, radius)
+      ctx.roundRect(dp.x, dp.y, dw, dh, radius)
     } else {
-      ctx.rect(x, y, w, h)
+      ctx.rect(dp.x, dp.y, dw, dh)
     }
-    
+
     if (properties.fillColor) {
       ctx.fillStyle = properties.fillColor
       ctx.fill()
@@ -295,55 +322,54 @@ function renderOverlay(ctx: CanvasRenderingContext2D, overlay: Overlay, isSelect
     const lineWidth = properties.arrowWidth || 3
     ctx.strokeStyle = properties.arrowColor || '#ffffff'
     ctx.fillStyle = properties.arrowColor || '#ffffff'
-    ctx.lineWidth = lineWidth
+    ctx.lineWidth = sizeToDisplay(lineWidth, transform)
     ctx.lineCap = 'round'
-    
+
     const x1 = properties.x1 ?? 0
     const y1 = properties.y1 ?? 0
     const x2 = properties.x2 ?? w
     const y2 = properties.y2 ?? h
-    
+
+    const dp1 = toDisplay(x + x1, y + y1, transform)
+    const dp2 = toDisplay(x + x2, y + y2, transform)
+
     const angle = Math.atan2(y2 - y1, x2 - x1)
-    const headLength = Math.max(20, lineWidth * 2.5)
+    const headLength = sizeToDisplay(Math.max(20, lineWidth * 2.5), transform)
     const headAngle = Math.PI / 6
-    
-    // Draw line
+
     ctx.beginPath()
-    ctx.moveTo(x + x1, y + y1)
-    ctx.lineTo(x + x2, y + y2)
+    ctx.moveTo(dp1.x, dp1.y)
+    ctx.lineTo(dp2.x, dp2.y)
     ctx.stroke()
-    
-    // Draw filled arrowhead
+
     ctx.beginPath()
-    ctx.moveTo(x + x2, y + y2)
+    ctx.moveTo(dp2.x, dp2.y)
     ctx.lineTo(
-      x + x2 - headLength * Math.cos(angle - headAngle),
-      y + y2 - headLength * Math.sin(angle - headAngle)
+      dp2.x - headLength * Math.cos(angle - headAngle),
+      dp2.y - headLength * Math.sin(angle - headAngle)
     )
     ctx.lineTo(
-      x + x2 - headLength * Math.cos(angle + headAngle),
-      y + y2 - headLength * Math.sin(angle + headAngle)
+      dp2.x - headLength * Math.cos(angle + headAngle),
+      dp2.y - headLength * Math.sin(angle + headAngle)
     )
     ctx.closePath()
     ctx.fill()
   } else if (type === 'text') {
-    const fontSize = properties.fontSize || 24
+    const fontSize = sizeToDisplay(properties.fontSize || 24, transform)
     const lineHeight = fontSize * 1.2
     ctx.font = `${fontSize}px ${properties.fontFamily || 'sans-serif'}`
     ctx.fillStyle = properties.fontColor || '#ffffff'
-    
+
     const text = properties.text || 'Text'
     const lines = text.split('\n')
     const totalHeight = lines.length * lineHeight
-    
-    // Center vertically
-    const startY = y + (h - totalHeight) / 2 + lineHeight / 2
-    
+
+    const startY = dp.y + (dh - totalHeight) / 2 + lineHeight / 2
+
     lines.forEach((line, i) => {
       const metrics = ctx.measureText(line)
       const textWidth = metrics.width
-      // Center horizontally
-      const textX = x + (w - textWidth) / 2
+      const textX = dp.x + (dw - textWidth) / 2
       ctx.textBaseline = 'middle'
       ctx.fillText(line, textX, startY + i * lineHeight)
     })
@@ -353,26 +379,31 @@ function renderOverlay(ctx: CanvasRenderingContext2D, overlay: Overlay, isSelect
     ctx.strokeStyle = '#3b82f6'
     ctx.lineWidth = 2
     ctx.setLineDash([5, 5])
-    ctx.strokeRect(x - 2, y - 2, w + 4, h + 4)
+    ctx.strokeRect(dp.x - 2, dp.y - 2, dw + 4, dh + 4)
   }
 
   ctx.restore()
 }
 
-function renderHandles(ctx: CanvasRenderingContext2D, handles: HandlePosition[]) {
+function renderHandles(
+  ctx: CanvasRenderingContext2D,
+  handles: HandlePosition[],
+  transform: CoordinateTransform
+) {
   ctx.fillStyle = '#3b82f6'
   ctx.strokeStyle = '#ffffff'
   ctx.lineWidth = 1
 
   handles.forEach((handle) => {
+    const dp = toDisplay(handle.x, handle.y, transform)
     if (handle.type === 'arrow-start' || handle.type === 'arrow-end') {
       ctx.beginPath()
-      ctx.arc(handle.x, handle.y, HANDLE_SIZE / 2 + 2, 0, Math.PI * 2)
+      ctx.arc(dp.x, dp.y, HANDLE_SIZE / 2 + 2, 0, Math.PI * 2)
       ctx.fill()
       ctx.stroke()
     } else {
-      ctx.fillRect(handle.x - HANDLE_SIZE / 2, handle.y - HANDLE_SIZE / 2, HANDLE_SIZE, HANDLE_SIZE)
-      ctx.strokeRect(handle.x - HANDLE_SIZE / 2, handle.y - HANDLE_SIZE / 2, HANDLE_SIZE, HANDLE_SIZE)
+      ctx.fillRect(dp.x - HANDLE_SIZE / 2, dp.y - HANDLE_SIZE / 2, HANDLE_SIZE, HANDLE_SIZE)
+      ctx.strokeRect(dp.x - HANDLE_SIZE / 2, dp.y - HANDLE_SIZE / 2, HANDLE_SIZE, HANDLE_SIZE)
     }
   })
 }

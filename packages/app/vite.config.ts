@@ -7,7 +7,11 @@ function crossOriginIsolation(): Plugin {
     name: 'cross-origin-isolation',
     configureServer(server) {
       return () => {
-        server.middlewares.use((_req, res, next) => {
+        server.middlewares.use((req, res, next) => {
+          // download.html needs to work WITHOUT COOP to allow blob download with filename
+          if (req.url && req.url.startsWith('/download.html')) {
+            return next()
+          }
           res.setHeader('Cross-Origin-Opener-Policy', 'same-origin')
           res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp')
           next()
