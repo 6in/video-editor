@@ -13,6 +13,7 @@ import {
 } from './lib/storage/project-store'
 import { round6 } from './lib/coordinates'
 import { Dialog } from './components/Dialog'
+import { PropertyEditor } from './components/PropertyEditor'
 import { useDialog } from './hooks/useDialog'
 import type { OverlayTiming } from './lib/export'
 import type { Overlay } from './components/OverlayEditor/types'
@@ -870,6 +871,12 @@ useEffect(() => {
               </div>
             )
           })()}
+          {selectedId && overlays.find(o => o.id === selectedId) && (
+            <PropertyEditor
+              overlay={overlays.find(o => o.id === selectedId)!}
+              onUpdate={handleOverlayUpdate}
+            />
+          )}
         </div>
 
           <div className="h-10 border-t border-gray-700 bg-gray-800 flex items-center justify-center gap-2 flex-shrink-0">
