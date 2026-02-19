@@ -313,10 +313,12 @@ function renderOverlay(
     ctx.stroke()
   } else if (type === 'arrow') {
     const lineWidth = ratioToDisplaySize(properties.arrowWidth || 0.005, area)
-    ctx.strokeStyle = properties.arrowColor || '#ffffff'
-    ctx.fillStyle = properties.arrowColor || '#ffffff'
+    const color = properties.arrowColor || '#ffffff'
+    ctx.strokeStyle = color
+    ctx.fillStyle = color
     ctx.lineWidth = lineWidth
     ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
 
     const x1 = properties.x1 ?? 0
     const y1 = properties.y1 ?? 0
@@ -327,26 +329,46 @@ function renderOverlay(
     const dp2 = ratioToDisplay(x + x2, y + y2, area)
 
     const angle = Math.atan2(dp2.y - dp1.y, dp2.x - dp1.x)
-    const headLength = Math.max(15, lineWidth * 3)
-    const headAngle = Math.PI / 6
+    const headLength = Math.max(25, lineWidth * 3.5)
+    const headAngle = Math.PI / 7
+    const indentFactor = 0.7
 
+    // Chevron arrowhead points
+    const tipX = dp2.x
+    const tipY = dp2.y
+    const wing1X = tipX - headLength * Math.cos(angle - headAngle)
+    const wing1Y = tipY - headLength * Math.sin(angle - headAngle)
+    const wing2X = tipX - headLength * Math.cos(angle + headAngle)
+    const wing2Y = tipY - headLength * Math.sin(angle + headAngle)
+    const indentX = tipX - (headLength * indentFactor) * Math.cos(angle)
+    const indentY = tipY - (headLength * indentFactor) * Math.sin(angle)
+
+    // Shadow
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.5)'
+    ctx.shadowBlur = 5
+    ctx.shadowOffsetX = 2
+    ctx.shadowOffsetY = 2
+
+    // Shaft (from start to indent point)
     ctx.beginPath()
     ctx.moveTo(dp1.x, dp1.y)
-    ctx.lineTo(dp2.x, dp2.y)
+    ctx.lineTo(indentX, indentY)
     ctx.stroke()
 
+    // Chevron arrowhead (filled polygon)
     ctx.beginPath()
-    ctx.moveTo(dp2.x, dp2.y)
-    ctx.lineTo(
-      dp2.x - headLength * Math.cos(angle - headAngle),
-      dp2.y - headLength * Math.sin(angle - headAngle)
-    )
-    ctx.lineTo(
-      dp2.x - headLength * Math.cos(angle + headAngle),
-      dp2.y - headLength * Math.sin(angle + headAngle)
-    )
+    ctx.moveTo(tipX, tipY)
+    ctx.lineTo(wing1X, wing1Y)
+    ctx.lineTo(indentX, indentY)
+    ctx.lineTo(wing2X, wing2Y)
     ctx.closePath()
     ctx.fill()
+
+    // Reset shadow
+    ctx.shadowColor = 'transparent'
+    ctx.shadowBlur = 0
+    ctx.shadowOffsetX = 0
+    ctx.shadowOffsetY = 0
   } else if (type === 'text') {
     const fontSize = ratioToDisplaySize(properties.fontSize || 0.04, area)
     const lineHeight = fontSize * 1.2
