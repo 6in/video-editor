@@ -332,12 +332,11 @@ useEffect(() => {
     }
     setOverlays(prev => [...prev, newOverlay])
 
-    // Add clip to an available overlay track
+    // Add clip to an available overlay track (prefer last track = Overlay 4)
     const tracks = getTracks()
-    const overlayTrack = tracks
-      .filter(t => t.type === 'overlay')
-      .find(t => t.clips.length === 0)
-      || tracks.filter(t => t.type === 'overlay').at(-1)
+    const overlayTracks = tracks.filter(t => t.type === 'overlay')
+    const overlayTrack = [...overlayTracks].reverse().find(t => t.clips.length === 0)
+      || overlayTracks.at(-1)
     if (overlayTrack) {
       const clipDuration = Math.min(5, recording?.duration || 5)
       addClip(overlayTrack.id, {
@@ -953,7 +952,21 @@ useEffect(() => {
           isPlaying={isPlaying}
           selectedClipId={selectedClipId}
           onPlayPause={handleTogglePlay}
-          onClipSelect={selectClip}
+          onClipSelect={(clipId) => {
+            selectClip(clipId)
+            // Sync overlay selection: find the overlay linked to this clip
+            if (clipId) {
+              const allTracks = getTracks()
+              for (const track of allTracks) {
+                const clip = track.clips.find(c => c.id === clipId)
+                if (clip && track.type === 'overlay') {
+                  setSelectedId(clip.sourceFileId)
+                  return
+                }
+              }
+            }
+            setSelectedId(null)
+          }}
           onTimeChange={setCurrentTime}
           onClipMove={(clipId, newStartTime, newTrackId) => {
             updateClip(clipId, { startTime: newStartTime, trackId: newTrackId || undefined })
