@@ -129,40 +129,45 @@ export function ExportButton({
       </div>
 
       {progress && (
-        <div
-          className={`
-            text-sm px-4 py-3 rounded-lg
-            ${progress.phase === 'error' ? 'bg-red-900/50 text-red-300' : 
-              progress.phase === 'complete' ? 'bg-green-900/50 text-green-300' : 
-              'bg-gray-700 text-gray-300'}
-          `}
-        >
-          <div className="flex items-center justify-between mb-2">
-            <span>{progress.message}</span>
-            {progress.phase !== 'error' && (
-              <span className="font-mono">{progress.progress}%</span>
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center">
+          <div
+            className={`
+              w-96 text-sm px-6 py-5 rounded-xl bg-gray-800 border border-gray-600 shadow-2xl
+              ${progress.phase === 'error' ? 'border-red-500/50' :
+                progress.phase === 'complete' ? 'border-green-500/50' : ''}
+            `}
+          >
+            <div className="flex items-center justify-between mb-3">
+              <span className={`text-base font-medium ${
+                progress.phase === 'error' ? 'text-red-300' :
+                progress.phase === 'complete' ? 'text-green-300' :
+                'text-gray-200'
+              }`}>{progress.message}</span>
+              {progress.phase !== 'error' && (
+                <span className="font-mono text-gray-400">{progress.progress}%</span>
+              )}
+            </div>
+
+            {(progress.phase === 'loading' || progress.phase === 'processing') && (
+              <div className="w-full bg-gray-600 rounded-full h-2.5 overflow-hidden">
+                <div
+                  className={`h-full transition-all duration-300 ${
+                    exportType === 'gif' ? 'bg-purple-500' : 'bg-green-500'
+                  }`}
+                  style={{ width: `${progress.progress}%` }}
+                />
+              </div>
+            )}
+
+            {(progress.phase === 'complete' || progress.phase === 'error') && (
+              <button
+                onClick={resetProgress}
+                className="mt-3 px-4 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded text-sm"
+              >
+                閉じる
+              </button>
             )}
           </div>
-          
-          {(progress.phase === 'loading' || progress.phase === 'processing') && (
-            <div className="w-full bg-gray-600 rounded-full h-2 overflow-hidden">
-              <div
-                className={`h-full transition-all duration-300 ${
-                  exportType === 'gif' ? 'bg-purple-500' : 'bg-green-500'
-                }`}
-                style={{ width: `${progress.progress}%` }}
-              />
-            </div>
-          )}
-
-          {(progress.phase === 'complete' || progress.phase === 'error') && (
-            <button
-              onClick={resetProgress}
-              className="mt-2 text-sm underline opacity-70 hover:opacity-100"
-            >
-              閉じる
-            </button>
-          )}
         </div>
       )}
     </div>

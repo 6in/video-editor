@@ -52,7 +52,8 @@ export function Timeline({
     currentTrackId: string
   } | null>(null)
   const [snapLine, setSnapLine] = useState<number | null>(null)
-  
+  const [isDraggingPlayhead, setIsDraggingPlayhead] = useState(false)
+
   const dragStateRef = useRef(dragState)
   dragStateRef.current = dragState
 
@@ -128,7 +129,10 @@ export function Timeline({
     e.preventDefault()
     onClipSelect?.(clip.id)
     onTimeChange?.(clip.startTime)
-    
+
+    // Video clips are locked - no drag/trim
+    if (clip.type === 'video') return
+
     setDragState({
       mode,
       clipId: clip.id,
@@ -247,6 +251,37 @@ export function Timeline({
     }
   }
 
+  const calcTimeFromX = useCallback((clientX: number) => {
+    if (!containerRef.current) return 0
+    const rect = containerRef.current.getBoundingClientRect()
+    const x = clientX - rect.left + containerRef.current.scrollLeft - 128
+    return Math.max(0, Math.min(duration, x / zoom))
+  }, [duration, zoom])
+
+  const handlePlayheadMouseDown = useCallback((e: React.MouseEvent) => {
+    e.stopPropagation()
+    e.preventDefault()
+    setIsDraggingPlayhead(true)
+  }, [])
+
+  useEffect(() => {
+    if (!isDraggingPlayhead) return
+
+    const handleMouseMove = (e: MouseEvent) => {
+      onTimeChange?.(calcTimeFromX(e.clientX))
+    }
+    const handleMouseUp = () => {
+      setIsDraggingPlayhead(false)
+    }
+
+    document.addEventListener('mousemove', handleMouseMove)
+    document.addEventListener('mouseup', handleMouseUp)
+    return () => {
+      document.removeEventListener('mousemove', handleMouseMove)
+      document.removeEventListener('mouseup', handleMouseUp)
+    }
+  }, [isDraggingPlayhead, calcTimeFromX, onTimeChange])
+
   const getClipDisplay = (clip: ClipData) => {
     if (dragState?.clipId === clip.id) {
       return {
@@ -287,7 +322,15 @@ export function Timeline({
 
       <div className="flex h-6 bg-gray-800 border-b border-gray-700">
         <div className="w-32 flex-shrink-0 border-r border-gray-700" />
-        <div className="flex-1 overflow-hidden">
+        <div
+          className="flex-1 overflow-hidden cursor-pointer"
+          onClick={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect()
+            const x = e.clientX - rect.left + scrollLeft
+            const time = Math.max(0, Math.min(duration, x / zoom))
+            onTimeChange?.(time)
+          }}
+        >
           <TimeRuler duration={duration} zoom={zoom} scrollLeft={scrollLeft} />
         </div>
       </div>
@@ -330,13 +373,14 @@ export function Timeline({
                     const isOnDifferentTrack = isDragging && dragState.currentTrackId !== dragState.originalTrackId
                     const isTrimming = isDragging && dragState.mode !== 'move'
                     const isSelected = clip.id === selectedClipId
-                    
+                    const isLocked = clip.type === 'video'
+
                     return (
                       <div
                         key={clip.id}
                         className={clsx(
                           'absolute top-1 bottom-1 rounded group',
-                          isDragging ? 'cursor-grabbing' : 'cursor-grab',
+                          isLocked ? 'cursor-default' : isDragging ? 'cursor-grabbing' : 'cursor-grab',
                           isDragging ? '' : 'transition-all',
                           isSelected && 'ring-2 ring-yellow-400 shadow-sm shadow-yellow-400/20',
                           isDragging && !isTrimming && 'ring-2 ring-yellow-400 shadow-lg shadow-yellow-400/30 z-10',
@@ -351,25 +395,29 @@ export function Timeline({
                         onMouseDown={(e) => handleClipMouseDown(e, clip, 'move')}
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <div
-                          className={clsx(
-                            'absolute left-0 top-0 bottom-0 w-2 cursor-ew-resize rounded-l',
-                            isSelected ? 'bg-white/20' : 'hover:bg-white/30'
-                          )}
-                          onMouseDown={(e) => handleClipMouseDown(e, clip, 'trim-start')}
-                        />
-                        
+                        {!isLocked && (
+                          <div
+                            className={clsx(
+                              'absolute left-0 top-0 bottom-0 w-2 cursor-ew-resize rounded-l',
+                              isSelected ? 'bg-white/20' : 'hover:bg-white/30'
+                            )}
+                            onMouseDown={(e) => handleClipMouseDown(e, clip, 'trim-start')}
+                          />
+                        )}
+
                         <span className="text-xs text-white px-2 truncate block leading-10 pointer-events-none">
-                          {clip.type}
+                          {isLocked && <span className="mr-1">&#x1f512;</span>}{clip.type}
                         </span>
-                        
-                        <div
-                          className={clsx(
-                            'absolute right-0 top-0 bottom-0 w-2 cursor-ew-resize rounded-r',
-                            isSelected ? 'bg-white/20' : 'hover:bg-white/30'
-                          )}
-                          onMouseDown={(e) => handleClipMouseDown(e, clip, 'trim-end')}
-                        />
+
+                        {!isLocked && (
+                          <div
+                            className={clsx(
+                              'absolute right-0 top-0 bottom-0 w-2 cursor-ew-resize rounded-r',
+                              isSelected ? 'bg-white/20' : 'hover:bg-white/30'
+                            )}
+                            onMouseDown={(e) => handleClipMouseDown(e, clip, 'trim-end')}
+                          />
+                        )}
                       </div>
                     )
                   })}
@@ -389,9 +437,17 @@ export function Timeline({
 
         {/* Playhead */}
         <div
-          className="absolute top-0 bottom-0 w-0.5 bg-red-500 pointer-events-none"
+          className="absolute top-0 bottom-0 w-0.5 bg-red-500 pointer-events-none z-20"
           style={{ left: 128 + currentTime * zoom - scrollLeft }}
-        />
+        >
+          <div
+            className={clsx(
+              'absolute -top-1 -left-[5px] w-3 h-3 bg-red-500 rounded-sm pointer-events-auto',
+              isDraggingPlayhead ? 'cursor-grabbing' : 'cursor-grab'
+            )}
+            onMouseDown={handlePlayheadMouseDown}
+          />
+        </div>
       </div>
     </div>
   )

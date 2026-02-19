@@ -581,19 +581,6 @@ useEffect(() => {
           {isSaving ? '保存中...' : '保存'}
         </button>
         <button
-          onClick={() => {
-            console.log('🧪 localStorage check:', {
-              saveData: !!localStorage.getItem('saveData'),
-              loadData: !!localStorage.getItem('loadData'),
-              saveDataSize: localStorage.getItem('saveData')?.length,
-              loadDataSize: localStorage.getItem('loadData')?.length
-            })
-          }}
-          className="flex items-center gap-2 px-3 py-1.5 bg-purple-700 hover:bg-purple-600 text-gray-300 rounded text-sm"
-        >
-          Check Storage
-        </button>
-        <button
           className="flex items-center gap-2 px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded text-sm"
         >
           <Video className="w-4 h-4" />
