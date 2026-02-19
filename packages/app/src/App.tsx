@@ -12,6 +12,8 @@ import {
   loadEditData, saveEditData, saveRecordingBlob, loadRecordingBlob
 } from './lib/storage/project-store'
 import { round6 } from './lib/coordinates'
+import { Dialog } from './components/Dialog'
+import { useDialog } from './hooks/useDialog'
 import type { OverlayTiming } from './lib/export'
 import type { Overlay } from './components/OverlayEditor/types'
 import type { OverlayData, EditData, CutRegion, ClipProperties } from './types'
@@ -27,7 +29,8 @@ const DEFAULT_TIMELINE_HEIGHT = 360
 
 function Editor() {
   const { currentProject, closeProject } = useProjectStore()
-  const { 
+  const { showAlert, dialogProps } = useDialog()
+  const {
     timeline, 
     currentTime, 
     isPlaying, 
@@ -461,7 +464,7 @@ useEffect(() => {
       }
     } catch (error) {
       console.error('Failed to save project:', error)
-      alert('保存に失敗しました')
+      showAlert('エラー', '保存に失敗しました')
     } finally {
       setIsSaving(false)
     }
@@ -498,9 +501,9 @@ useEffect(() => {
       setRecordingTime(0)
       
       if (error instanceof Error && error.name === 'NotAllowedError') {
-        alert('画面共有が許可されていません')
+        showAlert('エラー', '画面共有が許可されていません')
       } else {
-        alert('録画の開始に失敗しました')
+        showAlert('エラー', '録画の開始に失敗しました')
       }
     }
   }
@@ -571,7 +574,7 @@ useEffect(() => {
       }
     } catch (error) {
       console.error('Failed to handle recording:', error)
-      alert('録画の処理に失敗しました')
+      showAlert('エラー', '録画の処理に失敗しました')
     }
   }
 
@@ -985,6 +988,7 @@ useEffect(() => {
           }}
         />
       </div>
+      <Dialog {...dialogProps} />
     </div>
   )
 }
