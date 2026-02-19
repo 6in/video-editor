@@ -12,10 +12,10 @@ export class VideoManager {
 
     const video = document.createElement('video')
     video.src = url
-    video.preload = 'metadata'
-    
+    video.preload = 'auto'
+
     await new Promise<void>((resolve, reject) => {
-      video.onloadedmetadata = () => resolve()
+      video.oncanplay = () => resolve()
       video.onerror = () => reject(new Error(`Failed to load video: ${id}`))
     })
 

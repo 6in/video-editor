@@ -36,6 +36,7 @@ function Editor() {
     addTrack,
     addClip,
     updateClip,
+    removeClip,
     getTracks,
     resetTimeline,
   } = useTimelineStore()
@@ -252,10 +253,39 @@ useEffect(() => {
         : { text: 'Text', fontSize: 24, fontColor: '#ffffff' },
     }
     setOverlays(prev => [...prev, newOverlay])
+
+    // Add clip to an available overlay track
+    const tracks = getTracks()
+    const overlayTrack = tracks
+      .filter(t => t.type === 'overlay')
+      .find(t => t.clips.length === 0)
+      || tracks.filter(t => t.type === 'overlay').at(-1)
+    if (overlayTrack) {
+      const clipDuration = Math.min(5, recording?.duration || 5)
+      addClip(overlayTrack.id, {
+        trackId: overlayTrack.id,
+        type: type,
+        startTime: currentTime,
+        duration: clipDuration,
+        sourceOffset: 0,
+        sourceFileId: newOverlay.id,
+        cutRegions: [],
+        properties: {},
+      })
+    }
   }
 
   const deleteSelectedOverlay = () => {
     if (selectedId) {
+      // Remove corresponding timeline clip (matched by sourceFileId)
+      const tracks = getTracks()
+      for (const track of tracks) {
+        const clip = track.clips.find(c => c.sourceFileId === selectedId)
+        if (clip) {
+          removeClip(clip.id)
+          break
+        }
+      }
       setOverlays(prev => prev.filter(o => o.id !== selectedId))
       setSelectedId(null)
     }
@@ -415,7 +445,10 @@ useEffect(() => {
       
       await videoManager.loadVideo(id, result.blob)
       console.log('✅ Video loaded successfully')
-      
+
+      // Delay setting videoId to let the video element fully prepare for rendering
+      await new Promise(resolve => setTimeout(resolve, 300))
+
       setVideoId(id)
       console.log('📼 Video ID set:', id)
       
@@ -488,10 +521,7 @@ useEffect(() => {
         case 'Delete':
         case 'Backspace':
           e.preventDefault()
-          if (selectedId) {
-            setOverlays(prev => prev.filter(o => o.id !== selectedId))
-            setSelectedId(null)
-          }
+          deleteSelectedOverlay()
           break
         case 'ArrowLeft':
           e.preventDefault()

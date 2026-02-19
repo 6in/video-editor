@@ -56,12 +56,26 @@ export function CanvasPreview({
   }, [videoId, width, height])
 
   useEffect(() => {
-    if (!isInitialLoadRef.current) {
-      console.log('🎨 CanvasPreview initial load for videoId:', videoId)
-      isInitialLoadRef.current = true
-      drawFrame()
+    console.log('🎨 CanvasPreview mount/update for videoId:', videoId)
+
+    const tryDraw = (attempt: number) => {
+      const video = videoManager.getVideo(videoId)
+      if (!video) {
+        console.warn('⚠️ No video found, retry', attempt)
+        if (attempt < 10) setTimeout(() => tryDraw(attempt + 1), 200)
+        return
+      }
+      if (video.readyState >= 2) {
+        console.log('🎨 Drawing frame, attempt:', attempt, 'readyState:', video.readyState)
+        drawFrame()
+      } else {
+        console.warn('⚠️ Video not ready, readyState:', video.readyState, 'retry', attempt)
+        if (attempt < 10) setTimeout(() => tryDraw(attempt + 1), 200)
+      }
     }
-  }, [])
+
+    tryDraw(0)
+  }, [videoId, drawFrame])
 
   useEffect(() => {
     if (!isPlaying) {

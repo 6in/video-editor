@@ -89,7 +89,6 @@ export function ProjectList() {
                 value={newProjectName}
                 onChange={(e) => setNewProjectName(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleCreate()
                   if (e.key === 'Escape') cancelCreate()
                 }}
                 placeholder="プロジェクト名"
