@@ -37,13 +37,18 @@ export async function exportVideo(
 
     const hasTextOverlay = overlays.some(o => o.type === 'text')
     if (hasTextOverlay) {
-      const fontData = await fetchFile('/fonts/NotoSans-Regular.ttf')
+      const fontData = await fetchFile('/fonts/NotoSansJP-Regular.otf')
       await ffmpeg.writeFile('font.ttf', fontData)
     }
 
     onProgress({ phase: 'processing', progress: 10, message: 'フィルターを構築中...' })
 
-    const filters = buildFilterComplex(overlays, videoWidth, videoHeight, duration, overlayTimings)
+    const arrowOverlays = overlays.filter(o => o.type === 'arrow')
+    const arrowFiles = await writeArrowPNGs(ffmpeg, arrowOverlays, videoWidth, videoHeight)
+
+    const { args, hasFilter } = buildFFmpegArgs(
+      overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings
+    )
 
     onProgress({ phase: 'processing', progress: 20, message: 'エンコード中...' })
 
@@ -68,7 +73,7 @@ export async function exportVideo(
 
     await ffmpeg.exec([
       '-i', 'input.webm',
-      '-vf', filters,
+      ...args,
       '-c:v', 'libx264',
       '-preset', 'ultrafast',
       '-c:a', 'aac',
@@ -119,19 +124,24 @@ export async function exportGif(
 
     const hasTextOverlay = overlays.some(o => o.type === 'text')
     if (hasTextOverlay) {
-      const fontData = await fetchFile('/fonts/NotoSans-Regular.ttf')
+      const fontData = await fetchFile('/fonts/NotoSansJP-Regular.otf')
       await ffmpeg.writeFile('font.ttf', fontData)
     }
 
     onProgress({ phase: 'processing', progress: 10, message: 'フィルターを構築中...' })
 
-    const filters = buildFilterComplex(overlays, videoWidth, videoHeight, duration, overlayTimings)
+    const arrowOverlays = overlays.filter(o => o.type === 'arrow')
+    const arrowFiles = await writeArrowPNGs(ffmpeg, arrowOverlays, videoWidth, videoHeight)
+
+    const { args, hasFilter } = buildFFmpegArgs(
+      overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings
+    )
 
     onProgress({ phase: 'processing', progress: 20, message: 'パレット生成中...' })
 
-    const videoFilter = filters === 'null'
-      ? `fps=${fps},scale=${scale}:-1:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5`
-      : `${filters},fps=${fps},scale=${scale}:-1:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5`
+    // For GIF we need to append palette generation to the filter chain
+    // Extract the filter_complex or -vf and append GIF-specific filters
+    const gifArgs = buildGifArgs(args, fps, scale)
 
     let lastProgress = 20
     ffmpeg.on('progress', ({ progress, time }) => {
@@ -154,7 +164,7 @@ export async function exportGif(
 
     await ffmpeg.exec([
       '-i', 'input.webm',
-      '-vf', videoFilter,
+      ...gifArgs,
       '-y',
       'output.gif',
     ])
@@ -194,19 +204,105 @@ function cssColorToFFmpeg(color: string): string {
   return color
 }
 
+/** Render an arrow overlay to a transparent PNG and write to FFmpeg VFS */
+async function renderArrowToPNG(
+  overlay: Overlay,
+  videoWidth: number,
+  videoHeight: number,
+): Promise<Blob> {
+  const canvas = document.createElement('canvas')
+  canvas.width = videoWidth
+  canvas.height = videoHeight
+  const ctx = canvas.getContext('2d')!
+  ctx.clearRect(0, 0, videoWidth, videoHeight)
+
+  const p = overlay.properties
+  const x1Px = (overlay.x + (p.x1 ?? 0)) * videoWidth
+  const y1Px = (overlay.y + (p.y1 ?? 0)) * videoHeight
+  const x2Px = (overlay.x + (p.x2 ?? overlay.width)) * videoWidth
+  const y2Px = (overlay.y + (p.y2 ?? overlay.height)) * videoHeight
+
+  const lineWidth = Math.round((p.arrowWidth || 0.005) * videoWidth)
+  const color = p.arrowColor || '#ffffff'
+
+  ctx.strokeStyle = color
+  ctx.fillStyle = color
+  ctx.lineWidth = lineWidth
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+
+  const angle = Math.atan2(y2Px - y1Px, x2Px - x1Px)
+  const headLength = Math.max(25, lineWidth * 3.5)
+  const headAngle = Math.PI / 7
+  const indentFactor = 0.7
+
+  const tipX = x2Px
+  const tipY = y2Px
+  const wing1X = tipX - headLength * Math.cos(angle - headAngle)
+  const wing1Y = tipY - headLength * Math.sin(angle - headAngle)
+  const wing2X = tipX - headLength * Math.cos(angle + headAngle)
+  const wing2Y = tipY - headLength * Math.sin(angle + headAngle)
+  const indentX = tipX - (headLength * indentFactor) * Math.cos(angle)
+  const indentY = tipY - (headLength * indentFactor) * Math.sin(angle)
+
+  // Shaft
+  ctx.beginPath()
+  ctx.moveTo(x1Px, y1Px)
+  ctx.lineTo(indentX, indentY)
+  ctx.stroke()
+
+  // Chevron arrowhead
+  ctx.beginPath()
+  ctx.moveTo(tipX, tipY)
+  ctx.lineTo(wing1X, wing1Y)
+  ctx.lineTo(indentX, indentY)
+  ctx.lineTo(wing2X, wing2Y)
+  ctx.closePath()
+  ctx.fill()
+
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      blob ? resolve(blob) : reject(new Error('Failed to render arrow to PNG'))
+    }, 'image/png')
+  })
+}
+
+interface ArrowFile {
+  filename: string
+  overlayId: string
+}
+
+/** Render arrow overlays to PNGs and write to FFmpeg virtual filesystem */
+async function writeArrowPNGs(
+  ffmpeg: FFmpeg,
+  arrowOverlays: Overlay[],
+  videoWidth: number,
+  videoHeight: number,
+): Promise<ArrowFile[]> {
+  const files: ArrowFile[] = []
+  for (let i = 0; i < arrowOverlays.length; i++) {
+    const overlay = arrowOverlays[i]
+    const blob = await renderArrowToPNG(overlay, videoWidth, videoHeight)
+    const filename = `arrow${i}.png`
+    await ffmpeg.writeFile(filename, await fetchFile(blob))
+    files.push({ filename, overlayId: overlay.id })
+  }
+  return files
+}
+
 /**
- * Build FFmpeg filter chain. All overlay coords are ratios (0-1),
- * converted to pixels using videoWidth/videoHeight.
+ * Build FFmpeg args for the full filter pipeline.
+ * Text/rect use drawtext/drawbox filters.
+ * Arrows use PNG overlay inputs with -filter_complex.
  */
-function buildFilterComplex(
+function buildFFmpegArgs(
   overlays: Overlay[],
+  arrowFiles: ArrowFile[],
   videoWidth: number,
   videoHeight: number,
   duration: number,
-  overlayTimings?: OverlayTiming[]
-): string {
-  const filters: string[] = []
-
+  overlayTimings?: OverlayTiming[],
+): { args: string[]; hasFilter: boolean } {
   const timingMap = new Map<string, OverlayTiming>()
   if (overlayTimings) {
     for (const t of overlayTimings) {
@@ -214,26 +310,32 @@ function buildFilterComplex(
     }
   }
 
+  // Build drawtext/drawbox filters for text and rect
+  const vfFilters: string[] = []
   for (const overlay of overlays) {
-    const timing = timingMap.get(overlay.id)
-    const start = timing ? timing.startTime : 0
-    const end = timing ? timing.endTime : duration
-    const enableExpr = `enable='between(t,${start},${end})'`
-
     if (overlay.type === 'text') {
       const p = overlay.properties
+      const timing = timingMap.get(overlay.id)
+      const start = timing ? timing.startTime : 0
+      const end = timing ? timing.endTime : duration
+      const enableExpr = `enable='between(t,${start},${end})'`
+
       const text = (p.text || 'Text').replace(/'/g, "\\'").replace(/:/g, '\\:')
       const fontSize = Math.round((p.fontSize || 0.04) * videoWidth)
       const fontColor = cssColorToFFmpeg(p.fontColor || '#ffffff')
-      // Center text within bounding box
       const cx = Math.round((overlay.x + overlay.width / 2) * videoWidth)
       const cy = Math.round((overlay.y + overlay.height / 2) * videoHeight)
 
-      filters.push(
+      vfFilters.push(
         `drawtext=fontfile=font.ttf:text='${text}':fontsize=${fontSize}:fontcolor=${fontColor}:x=${cx}-text_w/2:y=${cy}-text_h/2:${enableExpr}`
       )
     } else if (overlay.type === 'rect') {
       const p = overlay.properties
+      const timing = timingMap.get(overlay.id)
+      const start = timing ? timing.startTime : 0
+      const end = timing ? timing.endTime : duration
+      const enableExpr = `enable='between(t,${start},${end})'`
+
       const x = Math.round(overlay.x * videoWidth)
       const y = Math.round(overlay.y * videoHeight)
       const w = Math.round(overlay.width * videoWidth)
@@ -243,22 +345,92 @@ function buildFilterComplex(
 
       if (p.fillColor) {
         const ffFillColor = cssColorToFFmpeg(p.fillColor)
-        filters.push(
+        vfFilters.push(
           `drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=${ffFillColor}:t=fill:${enableExpr}`
         )
       }
-
-      filters.push(
+      vfFilters.push(
         `drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=${strokeColor}:t=${strokeWidth}:${enableExpr}`
       )
-    } else if (overlay.type === 'arrow') {
-      continue
     }
   }
 
-  if (filters.length === 0) {
-    return 'null'
+  // No arrows → simple -vf
+  if (arrowFiles.length === 0) {
+    const filterStr = vfFilters.length > 0 ? vfFilters.join(',') : 'null'
+    return { args: ['-vf', filterStr], hasFilter: vfFilters.length > 0 }
   }
 
-  return filters.join(',')
+  // Has arrows → -filter_complex with overlay inputs
+  const inputArgs: string[] = []
+  for (const af of arrowFiles) {
+    inputArgs.push('-i', af.filename)
+  }
+
+  // Build filter_complex chain:
+  // [0:v] → drawtext/drawbox → [base]
+  // [base][1:v] overlay → [tmp0]
+  // [tmp0][2:v] overlay → [tmp1] ...
+  const baseFilters = vfFilters.length > 0 ? vfFilters.join(',') : 'null'
+  const parts: string[] = []
+  parts.push(`[0:v]${baseFilters}[base]`)
+
+  for (let i = 0; i < arrowFiles.length; i++) {
+    const af = arrowFiles[i]
+    const timing = timingMap.get(af.overlayId)
+    const start = timing ? timing.startTime : 0
+    const end = timing ? timing.endTime : duration
+    const inputIdx = i + 1 // input 0 is the video
+    const prevLabel = i === 0 ? 'base' : `tmp${i - 1}`
+    const nextLabel = i === arrowFiles.length - 1 ? 'out' : `tmp${i}`
+    parts.push(`[${prevLabel}][${inputIdx}:v]overlay=0:0:enable='between(t,${start},${end})'[${nextLabel}]`)
+  }
+
+  const filterComplex = parts.join(';')
+
+  return {
+    args: [...inputArgs, '-filter_complex', filterComplex, '-map', '[out]', '-map', '0:a?'],
+    hasFilter: true,
+  }
+}
+
+/** Adapt MP4 args for GIF export (append palette generation) */
+function buildGifArgs(mp4Args: string[], fps: number, scale: number): string[] {
+  // Find if there's a -filter_complex or -vf
+  const fcIdx = mp4Args.indexOf('-filter_complex')
+  const vfIdx = mp4Args.indexOf('-vf')
+
+  if (fcIdx >= 0) {
+    // Has -filter_complex with arrow overlays
+    // Replace [out] label with GIF palette chain
+    const fc = mp4Args[fcIdx + 1]
+    // Change the last output label from [out] to apply GIF filters
+    const gifFc = fc.replace(
+      /\[out\]$/,
+      `[pre];[pre]fps=${fps},scale=${scale}:-1:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5[out]`
+    )
+    // Copy args but replace filter_complex content and remove -map 0:a?
+    const result: string[] = []
+    for (let i = 0; i < mp4Args.length; i++) {
+      if (mp4Args[i] === '-filter_complex') {
+        result.push('-filter_complex', gifFc)
+        i++ // skip original filter value
+      } else if (mp4Args[i] === '-map' && mp4Args[i + 1] === '0:a?') {
+        i++ // skip audio map for GIF
+      } else {
+        result.push(mp4Args[i])
+      }
+    }
+    return result
+  } else if (vfIdx >= 0) {
+    // Simple -vf filter
+    const vf = mp4Args[vfIdx + 1]
+    const gifVf = vf === 'null'
+      ? `fps=${fps},scale=${scale}:-1:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5`
+      : `${vf},fps=${fps},scale=${scale}:-1:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5`
+    return ['-vf', gifVf]
+  }
+
+  // Fallback
+  return ['-vf', `fps=${fps},scale=${scale}:-1:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5`]
 }

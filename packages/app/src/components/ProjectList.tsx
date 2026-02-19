@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react'
 import { Plus, Trash2, Loader2, X } from 'lucide-react'
 import { useProjectStore } from '@/stores/projectStore'
 import { initStorage } from '@/lib/opfs'
+import { Dialog } from './Dialog'
+import { useDialog } from '@/hooks/useDialog'
 
 export function ProjectList() {
   const { projects, isLoading, loadProjects, createProject, selectProject, deleteProject } = useProjectStore()
@@ -9,6 +11,7 @@ export function ProjectList() {
   const [isCreating, setIsCreating] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [showCreateForm, setShowCreateForm] = useState(false)
+  const { showConfirm, dialogProps } = useDialog()
 
   useEffect(() => {
     initStorage()
@@ -30,7 +33,12 @@ export function ProjectList() {
   }
 
   const handleDelete = async (projectId: string) => {
-    if (!confirm('このプロジェクトを削除しますか？\n関連するメディアファイルもすべて削除されます。')) return
+    const confirmed = await showConfirm(
+      'プロジェクト削除',
+      'このプロジェクトを削除しますか？\n関連するメディアファイルもすべて削除されます。',
+      '削除',
+    )
+    if (!confirmed) return
     
     setDeletingId(projectId)
     try {
@@ -152,6 +160,7 @@ export function ProjectList() {
           </div>
         )}
       </div>
+      <Dialog {...dialogProps} />
     </div>
   )
 }

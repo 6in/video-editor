@@ -12,6 +12,9 @@ import {
   loadEditData, saveEditData, saveRecordingBlob, loadRecordingBlob
 } from './lib/storage/project-store'
 import { round6 } from './lib/coordinates'
+import { Dialog } from './components/Dialog'
+import { PropertyEditor } from './components/PropertyEditor'
+import { useDialog } from './hooks/useDialog'
 import type { OverlayTiming } from './lib/export'
 import type { Overlay } from './components/OverlayEditor/types'
 import type { OverlayData, EditData, CutRegion, ClipProperties } from './types'
@@ -27,7 +30,8 @@ const DEFAULT_TIMELINE_HEIGHT = 360
 
 function Editor() {
   const { currentProject, closeProject } = useProjectStore()
-  const { 
+  const { showAlert, dialogProps } = useDialog()
+  const {
     timeline, 
     currentTime, 
     isPlaying, 
@@ -38,8 +42,10 @@ function Editor() {
     addTrack,
     addClip,
     updateClip,
+    moveClip,
     removeClip,
     getTracks,
+    getClip,
     resetTimeline,
   } = useTimelineStore()
   
@@ -80,8 +86,30 @@ function Editor() {
     },
   }))
 
-  const width = 640
-  const height = 360
+  const [previewContainerEl, setPreviewContainerEl] = useState<HTMLDivElement | null>(null)
+  const [containerSize, setContainerSize] = useState({ width: 640, height: 360 })
+
+  useEffect(() => {
+    if (!previewContainerEl) return
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0]
+      if (entry) {
+        setContainerSize({
+          width: Math.floor(entry.contentRect.width),
+          height: Math.floor(entry.contentRect.height),
+        })
+      }
+    })
+    observer.observe(previewContainerEl)
+    return () => observer.disconnect()
+  }, [previewContainerEl])
+
+  const aspectRatio = nativeVideoWidth / nativeVideoHeight
+  const fitWidth = Math.min(containerSize.width, containerSize.height * aspectRatio)
+  const fitHeight = fitWidth / aspectRatio
+  const width = Math.floor(fitWidth)
+  const height = Math.floor(fitHeight)
+
   const fps = 30
   const zoom = 50
 
@@ -332,12 +360,11 @@ useEffect(() => {
     }
     setOverlays(prev => [...prev, newOverlay])
 
-    // Add clip to an available overlay track
+    // Add clip to an available overlay track (prefer last track = Overlay 4)
     const tracks = getTracks()
-    const overlayTrack = tracks
-      .filter(t => t.type === 'overlay')
-      .find(t => t.clips.length === 0)
-      || tracks.filter(t => t.type === 'overlay').at(-1)
+    const overlayTracks = tracks.filter(t => t.type === 'overlay')
+    const overlayTrack = [...overlayTracks].reverse().find(t => t.clips.length === 0)
+      || overlayTracks.at(-1)
     if (overlayTrack) {
       const clipDuration = Math.min(5, recording?.duration || 5)
       addClip(overlayTrack.id, {
@@ -460,7 +487,7 @@ useEffect(() => {
       }
     } catch (error) {
       console.error('Failed to save project:', error)
-      alert('保存に失敗しました')
+      showAlert('エラー', '保存に失敗しました')
     } finally {
       setIsSaving(false)
     }
@@ -497,9 +524,9 @@ useEffect(() => {
       setRecordingTime(0)
       
       if (error instanceof Error && error.name === 'NotAllowedError') {
-        alert('画面共有が許可されていません')
+        showAlert('エラー', '画面共有が許可されていません')
       } else {
-        alert('録画の開始に失敗しました')
+        showAlert('エラー', '録画の開始に失敗しました')
       }
     }
   }
@@ -570,7 +597,7 @@ useEffect(() => {
       }
     } catch (error) {
       console.error('Failed to handle recording:', error)
-      alert('録画の処理に失敗しました')
+      showAlert('エラー', '録画の処理に失敗しました')
     }
   }
 
@@ -775,7 +802,7 @@ useEffect(() => {
 
       <div className="flex-1 flex flex-col min-h-0">
         <div className="flex-1 bg-black relative overflow-hidden flex flex-col min-h-0">
-<div className="flex-1 flex items-center justify-center overflow-hidden">
+<div ref={setPreviewContainerEl} className="flex-1 flex items-center justify-center overflow-hidden">
           {(() => {
             if (videoId || recordingStream) {
               return (
@@ -843,6 +870,12 @@ useEffect(() => {
               </div>
             )
           })()}
+          {selectedId && overlays.find(o => o.id === selectedId) && (
+            <PropertyEditor
+              overlay={overlays.find(o => o.id === selectedId)!}
+              onUpdate={handleOverlayUpdate}
+            />
+          )}
         </div>
 
           <div className="h-10 border-t border-gray-700 bg-gray-800 flex items-center justify-center gap-2 flex-shrink-0">
@@ -953,16 +986,38 @@ useEffect(() => {
           isPlaying={isPlaying}
           selectedClipId={selectedClipId}
           onPlayPause={handleTogglePlay}
-          onClipSelect={selectClip}
+          onClipSelect={(clipId) => {
+            selectClip(clipId)
+            // Sync overlay selection: find the overlay linked to this clip
+            if (clipId) {
+              const allTracks = getTracks()
+              for (const track of allTracks) {
+                const clip = track.clips.find(c => c.id === clipId)
+                if (clip && track.type === 'overlay') {
+                  setSelectedId(clip.sourceFileId)
+                  return
+                }
+              }
+            }
+            setSelectedId(null)
+          }}
           onTimeChange={setCurrentTime}
           onClipMove={(clipId, newStartTime, newTrackId) => {
-            updateClip(clipId, { startTime: newStartTime, trackId: newTrackId || undefined })
+            if (newTrackId) {
+              const clip = getClip(clipId)
+              if (clip && clip.trackId !== newTrackId) {
+                moveClip(clipId, newTrackId, newStartTime)
+                return
+              }
+            }
+            updateClip(clipId, { startTime: newStartTime })
           }}
           onClipTrim={(clipId, newStartTime, newDuration) => {
             updateClip(clipId, { startTime: newStartTime, duration: newDuration })
           }}
         />
       </div>
+      <Dialog {...dialogProps} />
     </div>
   )
 }
