@@ -38,8 +38,10 @@ function Editor() {
     addTrack,
     addClip,
     updateClip,
+    moveClip,
     removeClip,
     getTracks,
+    getClip,
     resetTimeline,
   } = useTimelineStore()
   
@@ -969,7 +971,14 @@ useEffect(() => {
           }}
           onTimeChange={setCurrentTime}
           onClipMove={(clipId, newStartTime, newTrackId) => {
-            updateClip(clipId, { startTime: newStartTime, trackId: newTrackId || undefined })
+            if (newTrackId) {
+              const clip = getClip(clipId)
+              if (clip && clip.trackId !== newTrackId) {
+                moveClip(clipId, newTrackId, newStartTime)
+                return
+              }
+            }
+            updateClip(clipId, { startTime: newStartTime })
           }}
           onClipTrim={(clipId, newStartTime, newDuration) => {
             updateClip(clipId, { startTime: newStartTime, duration: newDuration })

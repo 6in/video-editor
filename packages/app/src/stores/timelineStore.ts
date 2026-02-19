@@ -19,6 +19,7 @@ interface TimelineState {
 
   addClip: (trackId: string, clip: Omit<Clip, 'id'>) => void
   updateClip: (clipId: string, updates: Partial<Clip>) => void
+  moveClip: (clipId: string, newTrackId: string, newStartTime: number) => void
   removeClip: (clipId: string) => void
 
   resetTimeline: () => void
@@ -89,6 +90,29 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
         })),
       },
     }))
+  },
+
+  moveClip: (clipId, newTrackId, newStartTime) => {
+    set((state) => {
+      let movingClip: Clip | undefined
+      // Remove from source track
+      const tracksWithout = state.timeline.tracks.map((track) => {
+        const clip = track.clips.find((c) => c.id === clipId)
+        if (clip) {
+          movingClip = { ...clip, trackId: newTrackId, startTime: newStartTime }
+          return { ...track, clips: track.clips.filter((c) => c.id !== clipId) }
+        }
+        return track
+      })
+      if (!movingClip) return state
+      // Add to destination track
+      const tracks = tracksWithout.map((track) =>
+        track.id === newTrackId
+          ? { ...track, clips: [...track.clips, movingClip!] }
+          : track
+      )
+      return { timeline: { ...state.timeline, tracks } }
+    })
   },
 
   removeClip: (clipId) => {
