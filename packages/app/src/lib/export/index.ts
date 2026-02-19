@@ -37,7 +37,7 @@ export async function exportVideo(
 
     const hasTextOverlay = overlays.some(o => o.type === 'text')
     if (hasTextOverlay) {
-      const fontData = await fetchFile('/fonts/NotoSans-Regular.ttf')
+      const fontData = await fetchFile('/fonts/NotoSansJP-Regular.otf')
       await ffmpeg.writeFile('font.ttf', fontData)
     }
 
@@ -119,7 +119,7 @@ export async function exportGif(
 
     const hasTextOverlay = overlays.some(o => o.type === 'text')
     if (hasTextOverlay) {
-      const fontData = await fetchFile('/fonts/NotoSans-Regular.ttf')
+      const fontData = await fetchFile('/fonts/NotoSansJP-Regular.otf')
       await ffmpeg.writeFile('font.ttf', fontData)
     }
 
