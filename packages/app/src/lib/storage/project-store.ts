@@ -125,6 +125,7 @@ export async function loadEditData(projectId: string): Promise<EditData> {
       overlays: data.overlays || [],
       videoFileName: data.videoFileName,
       videoDuration: data.videoDuration,
+      overlayCoordSpace: data.overlayCoordSpace,
     }
   } catch {
     return {

@@ -22,7 +22,7 @@ export interface EditData {
   overlays: OverlayData[]
   videoFileName?: string
   videoDuration?: number
-  overlayCoordSpace?: 'video' | 'display'
+  overlayCoordSpace?: 'video' | 'display' | 'ratio'
 }
 
 export interface OverlayData {

@@ -1,53 +1,54 @@
-export interface CoordinateTransform {
-  scale: number
-  offsetX: number
-  offsetY: number
+/** Round to 6 decimal places */
+export function round6(n: number): number {
+  return Math.round(n * 1000000) / 1000000
 }
 
-export function getTransform(
-  displayWidth: number,
-  displayHeight: number,
+/** The video display area within the canvas (handles letterboxing) */
+export interface DisplayArea {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/** Calculate where the video is displayed within the canvas */
+export function getDisplayArea(
+  canvasWidth: number,
+  canvasHeight: number,
   videoWidth: number,
   videoHeight: number
-): CoordinateTransform {
-  const scale = Math.min(displayWidth / videoWidth, displayHeight / videoHeight)
-  const drawWidth = videoWidth * scale
-  const drawHeight = videoHeight * scale
-  const offsetX = (displayWidth - drawWidth) / 2
-  const offsetY = (displayHeight - drawHeight) / 2
-  return { scale, offsetX, offsetY }
-}
+): DisplayArea {
+  const videoAspect = videoWidth / videoHeight
+  const canvasAspect = canvasWidth / canvasHeight
 
-/** Convert a position from video space to display space */
-export function toDisplay(
-  vx: number,
-  vy: number,
-  transform: CoordinateTransform
-): { x: number; y: number } {
-  return {
-    x: vx * transform.scale + transform.offsetX,
-    y: vy * transform.scale + transform.offsetY,
+  if (videoAspect > canvasAspect) {
+    // Video wider than canvas → letterbox top/bottom
+    const h = canvasWidth / videoAspect
+    return { x: 0, y: (canvasHeight - h) / 2, width: canvasWidth, height: h }
+  } else {
+    // Video taller than canvas → pillarbox left/right
+    const w = canvasHeight * videoAspect
+    return { x: (canvasWidth - w) / 2, y: 0, width: w, height: canvasHeight }
   }
 }
 
-/** Convert a position from display space to video space */
-export function toVideo(
-  dx: number,
-  dy: number,
-  transform: CoordinateTransform
-): { x: number; y: number } {
+/** Ratio (0-1) position → display pixel position */
+export function ratioToDisplay(rx: number, ry: number, area: DisplayArea) {
   return {
-    x: (dx - transform.offsetX) / transform.scale,
-    y: (dy - transform.offsetY) / transform.scale,
+    x: area.x + rx * area.width,
+    y: area.y + ry * area.height,
   }
 }
 
-/** Scale a size value from video space to display space */
-export function sizeToDisplay(videoSize: number, transform: CoordinateTransform): number {
-  return videoSize * transform.scale
+/** Display pixel position → ratio (0-1) */
+export function displayToRatio(dx: number, dy: number, area: DisplayArea) {
+  return {
+    x: round6((dx - area.x) / area.width),
+    y: round6((dy - area.y) / area.height),
+  }
 }
 
-/** Scale a size value from display space to video space */
-export function sizeToVideo(displaySize: number, transform: CoordinateTransform): number {
-  return displaySize / transform.scale
+/** Ratio → display pixels (width-referenced, for sizes like fontSize, strokeWidth) */
+export function ratioToDisplaySize(r: number, area: DisplayArea): number {
+  return r * area.width
 }

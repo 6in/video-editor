@@ -8,6 +8,8 @@ export interface ExportButtonProps {
   videoBlob: Blob | null
   overlays: Overlay[]
   overlayTimings?: OverlayTiming[]
+  videoWidth: number
+  videoHeight: number
   duration: number
   onExportComplete?: (blob: Blob, type: 'mp4' | 'gif') => void
 }
@@ -27,6 +29,8 @@ export function ExportButton({
   videoBlob,
   overlays,
   overlayTimings,
+  videoWidth,
+  videoHeight,
   duration,
   onExportComplete,
 }: ExportButtonProps) {
@@ -59,6 +63,8 @@ export function ExportButton({
           videoBlob,
           overlays,
           overlayTimings,
+          videoWidth,
+          videoHeight,
           duration,
           onProgress: setProgress,
         })
@@ -67,6 +73,8 @@ export function ExportButton({
           videoBlob,
           overlays,
           overlayTimings,
+          videoWidth,
+          videoHeight,
           duration,
           fps: 10,
           scale: 480,

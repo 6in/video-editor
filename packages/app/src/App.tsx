@@ -11,7 +11,7 @@ import { Recorder, type RecordingResult, type AudioDevice, formatRecordTime } fr
 import {
   loadEditData, saveEditData, saveRecordingBlob, loadRecordingBlob
 } from './lib/storage/project-store'
-import { getTransform, toVideo, sizeToVideo } from './lib/coordinates'
+import { round6 } from './lib/coordinates'
 import type { OverlayTiming } from './lib/export'
 import type { Overlay } from './components/OverlayEditor/types'
 import type { OverlayData, EditData, CutRegion, ClipProperties } from './types'
@@ -193,31 +193,53 @@ function Editor() {
           setNativeVideoHeight(loadedVideo.videoHeight)
           console.log('📐 Native video size:', loadedVideo.videoWidth, 'x', loadedVideo.videoHeight)
 
-          // Migrate old overlays from display space to video space
-          if (pendingOverlays && editData.overlayCoordSpace !== 'video') {
-            const mt = getTransform(width, height, loadedVideo.videoWidth, loadedVideo.videoHeight)
-            pendingOverlays = pendingOverlays.map(o => {
-              const vp = toVideo(o.x, o.y, mt)
-              return {
+          // Migrate old overlays to ratio coordinate space
+          if (pendingOverlays && editData.overlayCoordSpace !== 'ratio') {
+            const vw = loadedVideo.videoWidth
+            const vh = loadedVideo.videoHeight
+
+            if (editData.overlayCoordSpace === 'video') {
+              // video pixel → ratio
+              pendingOverlays = pendingOverlays.map(o => ({
                 ...o,
-                x: vp.x,
-                y: vp.y,
-                width: sizeToVideo(o.width, mt),
-                height: sizeToVideo(o.height, mt),
+                x: round6(o.x / vw),
+                y: round6(o.y / vh),
+                width: round6(o.width / vw),
+                height: round6(o.height / vh),
                 properties: {
                   ...o.properties,
-                  ...(o.properties.fontSize != null && { fontSize: sizeToVideo(o.properties.fontSize, mt) }),
-                  ...(o.properties.strokeWidth != null && { strokeWidth: sizeToVideo(o.properties.strokeWidth, mt) }),
-                  ...(o.properties.arrowWidth != null && { arrowWidth: sizeToVideo(o.properties.arrowWidth, mt) }),
-                  ...(o.properties.borderRadius != null && { borderRadius: sizeToVideo(o.properties.borderRadius, mt) }),
-                  ...(o.properties.x1 != null && { x1: sizeToVideo(o.properties.x1, mt) }),
-                  ...(o.properties.y1 != null && { y1: sizeToVideo(o.properties.y1, mt) }),
-                  ...(o.properties.x2 != null && { x2: sizeToVideo(o.properties.x2, mt) }),
-                  ...(o.properties.y2 != null && { y2: sizeToVideo(o.properties.y2, mt) }),
+                  ...(o.properties.fontSize != null && { fontSize: round6(o.properties.fontSize / vw) }),
+                  ...(o.properties.strokeWidth != null && { strokeWidth: round6(o.properties.strokeWidth / vw) }),
+                  ...(o.properties.arrowWidth != null && { arrowWidth: round6(o.properties.arrowWidth / vw) }),
+                  ...(o.properties.borderRadius != null && { borderRadius: round6(o.properties.borderRadius / vw) }),
+                  ...(o.properties.x1 != null && { x1: round6(o.properties.x1 / vw) }),
+                  ...(o.properties.y1 != null && { y1: round6(o.properties.y1 / vh) }),
+                  ...(o.properties.x2 != null && { x2: round6(o.properties.x2 / vw) }),
+                  ...(o.properties.y2 != null && { y2: round6(o.properties.y2 / vh) }),
                 },
-              }
-            }) as Overlay[]
-            console.log('🔄 Migrated overlays from display space to video space')
+              })) as Overlay[]
+            } else {
+              // display pixel (640x360) → ratio
+              pendingOverlays = pendingOverlays.map(o => ({
+                ...o,
+                x: round6(o.x / width),
+                y: round6(o.y / height),
+                width: round6(o.width / width),
+                height: round6(o.height / height),
+                properties: {
+                  ...o.properties,
+                  ...(o.properties.fontSize != null && { fontSize: round6(o.properties.fontSize / width) }),
+                  ...(o.properties.strokeWidth != null && { strokeWidth: round6(o.properties.strokeWidth / width) }),
+                  ...(o.properties.arrowWidth != null && { arrowWidth: round6(o.properties.arrowWidth / width) }),
+                  ...(o.properties.borderRadius != null && { borderRadius: round6(o.properties.borderRadius / width) }),
+                  ...(o.properties.x1 != null && { x1: round6(o.properties.x1 / width) }),
+                  ...(o.properties.y1 != null && { y1: round6(o.properties.y1 / height) }),
+                  ...(o.properties.x2 != null && { x2: round6(o.properties.x2 / width) }),
+                  ...(o.properties.y2 != null && { y2: round6(o.properties.y2 / height) }),
+                },
+              })) as Overlay[]
+            }
+            console.log('🔄 Migrated overlays to ratio coordinate space')
           }
         }
 
@@ -289,27 +311,24 @@ useEffect(() => {
   }
 
   const addOverlay = (type: 'rect' | 'arrow' | 'text') => {
-    const t = getTransform(width, height, nativeVideoWidth, nativeVideoHeight)
-
-    // Initial position in display space, converted to video space
-    const displayX = 100 + Math.random() * 200
-    const displayY = 100 + Math.random() * 100
-    const vp = toVideo(displayX, displayY, t)
-    const vw = sizeToVideo(150, t)
-    const vh = sizeToVideo(80, t)
+    // All values as ratios (0-1). Randomize position slightly.
+    const rx = round6(0.15 + Math.random() * 0.3)
+    const ry = round6(0.15 + Math.random() * 0.3)
+    const rw = round6(0.23)
+    const rh = round6(0.22)
 
     const newOverlay: Overlay = {
       id: `${type}-${Date.now()}`,
       type,
-      x: vp.x,
-      y: vp.y,
-      width: vw,
-      height: vh,
+      x: rx,
+      y: ry,
+      width: rw,
+      height: rh,
       properties: type === 'rect'
-        ? { strokeColor: '#ff0000', strokeWidth: sizeToVideo(3, t), fillColor: 'rgba(255,0,0,0.2)', borderRadius: sizeToVideo(8, t) }
+        ? { strokeColor: '#ff0000', strokeWidth: 0.005, fillColor: 'rgba(255,0,0,0.2)', borderRadius: 0.012 }
         : type === 'arrow'
-        ? { x1: 0, y1: 0, x2: vw, y2: vh, arrowColor: '#ffff00', arrowWidth: sizeToVideo(4, t) }
-        : { text: 'Text', fontSize: sizeToVideo(24, t), fontColor: '#ffffff' },
+        ? { x1: 0, y1: 0, x2: rw, y2: rh, arrowColor: '#ffff00', arrowWidth: 0.006 }
+        : { text: 'テキスト', fontSize: 0.04, fontColor: '#ffffff' },
     }
     setOverlays(prev => [...prev, newOverlay])
 
@@ -397,7 +416,7 @@ useEffect(() => {
         },
         overlays: overlayData,
         videoDuration: recording?.duration,
-        overlayCoordSpace: 'video' as const,
+        overlayCoordSpace: 'ratio' as const,
       }
       
       console.log('💾 About to save editData:', {
@@ -910,6 +929,8 @@ useEffect(() => {
               videoBlob={recording?.blob || null}
               overlays={overlays}
               overlayTimings={overlayTimings}
+              videoWidth={nativeVideoWidth}
+              videoHeight={nativeVideoHeight}
               duration={recording?.duration || 0}
             />
           )}

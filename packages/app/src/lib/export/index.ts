@@ -18,6 +18,8 @@ export interface ExportOptions {
   videoBlob: Blob
   overlays: Overlay[]
   overlayTimings?: OverlayTiming[]
+  videoWidth: number
+  videoHeight: number
   duration: number
   onProgress: (progress: ExportProgress) => void
 }
@@ -26,15 +28,13 @@ export async function exportVideo(
   ffmpeg: FFmpeg,
   options: ExportOptions
 ): Promise<Blob> {
-  const { videoBlob, overlays, overlayTimings, duration, onProgress } = options
+  const { videoBlob, overlays, overlayTimings, videoWidth, videoHeight, duration, onProgress } = options
 
   try {
     onProgress({ phase: 'loading', progress: 0, message: '動画を読み込んでいます...' })
 
-    // Write input video
     await ffmpeg.writeFile('input.webm', await fetchFile(videoBlob))
 
-    // Load font for text overlays
     const hasTextOverlay = overlays.some(o => o.type === 'text')
     if (hasTextOverlay) {
       const fontData = await fetchFile('/fonts/NotoSans-Regular.ttf')
@@ -43,9 +43,8 @@ export async function exportVideo(
 
     onProgress({ phase: 'processing', progress: 10, message: 'フィルターを構築中...' })
 
-    // Build filter complex
-    const filters = buildFilterComplex(overlays, duration, overlayTimings)
-    
+    const filters = buildFilterComplex(overlays, videoWidth, videoHeight, duration, overlayTimings)
+
     onProgress({ phase: 'processing', progress: 20, message: 'エンコード中...' })
 
     let lastProgress = 20
@@ -67,7 +66,6 @@ export async function exportVideo(
       }
     })
 
-    // Execute FFmpeg
     await ffmpeg.exec([
       '-i', 'input.webm',
       '-vf', filters,
@@ -80,10 +78,9 @@ export async function exportVideo(
 
     onProgress({ phase: 'processing', progress: 95, message: '完了処理中...' })
 
-    // Read output
     const data = await ffmpeg.readFile('output.mp4') as Uint8Array
     const blob = new Blob([new Uint8Array(data)], { type: 'video/mp4' })
-    
+
     onProgress({ phase: 'complete', progress: 100, message: 'エクスポート完了！' })
 
     return blob
@@ -101,6 +98,8 @@ export interface GifExportOptions {
   videoBlob: Blob
   overlays: Overlay[]
   overlayTimings?: OverlayTiming[]
+  videoWidth: number
+  videoHeight: number
   duration: number
   fps?: number
   scale?: number
@@ -111,14 +110,13 @@ export async function exportGif(
   ffmpeg: FFmpeg,
   options: GifExportOptions
 ): Promise<Blob> {
-  const { videoBlob, overlays, overlayTimings, duration, fps = 10, scale = 480, onProgress } = options
+  const { videoBlob, overlays, overlayTimings, videoWidth, videoHeight, duration, fps = 10, scale = 480, onProgress } = options
 
   try {
     onProgress({ phase: 'loading', progress: 0, message: '動画を読み込んでいます...' })
 
     await ffmpeg.writeFile('input.webm', await fetchFile(videoBlob))
 
-    // Load font for text overlays
     const hasTextOverlay = overlays.some(o => o.type === 'text')
     if (hasTextOverlay) {
       const fontData = await fetchFile('/fonts/NotoSans-Regular.ttf')
@@ -127,12 +125,11 @@ export async function exportGif(
 
     onProgress({ phase: 'processing', progress: 10, message: 'フィルターを構築中...' })
 
-    const filters = buildFilterComplex(overlays, duration, overlayTimings)
+    const filters = buildFilterComplex(overlays, videoWidth, videoHeight, duration, overlayTimings)
 
     onProgress({ phase: 'processing', progress: 20, message: 'パレット生成中...' })
 
-    // Build GIF filter with palette for high quality
-    const videoFilter = filters === 'null' 
+    const videoFilter = filters === 'null'
       ? `fps=${fps},scale=${scale}:-1:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5`
       : `${filters},fps=${fps},scale=${scale}:-1:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5`
 
@@ -166,7 +163,7 @@ export async function exportGif(
 
     const data = await ffmpeg.readFile('output.gif') as Uint8Array
     const blob = new Blob([new Uint8Array(data)], { type: 'image/gif' })
-    
+
     onProgress({ phase: 'complete', progress: 100, message: 'GIFエクスポート完了！' })
 
     return blob
@@ -180,15 +177,36 @@ export async function exportGif(
   }
 }
 
+/** Convert CSS color (hex or rgba) to FFmpeg color format (0xRRGGBBAA) */
+function cssColorToFFmpeg(color: string): string {
+  const rgbaMatch = color.match(/rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\s*\)/)
+  if (rgbaMatch) {
+    const r = parseInt(rgbaMatch[1]).toString(16).padStart(2, '0')
+    const g = parseInt(rgbaMatch[2]).toString(16).padStart(2, '0')
+    const b = parseInt(rgbaMatch[3]).toString(16).padStart(2, '0')
+    const a = rgbaMatch[4] !== undefined ? parseFloat(rgbaMatch[4]) : 1
+    const aa = Math.round(a * 255).toString(16).padStart(2, '0')
+    return `0x${r}${g}${b}${aa}`
+  }
+  if (color.startsWith('#')) {
+    return color.replace('#', '0x')
+  }
+  return color
+}
+
+/**
+ * Build FFmpeg filter chain. All overlay coords are ratios (0-1),
+ * converted to pixels using videoWidth/videoHeight.
+ */
 function buildFilterComplex(
   overlays: Overlay[],
+  videoWidth: number,
+  videoHeight: number,
   duration: number,
   overlayTimings?: OverlayTiming[]
 ): string {
   const filters: string[] = []
-  let currentStream = '0:v'
 
-  // Build a map of overlay id -> timing for quick lookup
   const timingMap = new Map<string, OverlayTiming>()
   if (overlayTimings) {
     for (const t of overlayTimings) {
@@ -196,9 +214,7 @@ function buildFilterComplex(
     }
   }
 
-  for (let i = 0; i < overlays.length; i++) {
-    const overlay = overlays[i]
-    const nextStream = `v${i}`
+  for (const overlay of overlays) {
     const timing = timingMap.get(overlay.id)
     const start = timing ? timing.startTime : 0
     const end = timing ? timing.endTime : duration
@@ -207,37 +223,42 @@ function buildFilterComplex(
     if (overlay.type === 'text') {
       const p = overlay.properties
       const text = (p.text || 'Text').replace(/'/g, "\\'").replace(/:/g, '\\:')
-      const fontSize = Math.round(p.fontSize || 24)
-      const fontColor = (p.fontColor || '#ffffff').replace('#', '0x')
-      const x = Math.round(overlay.x)
-      const y = Math.round(overlay.y)
+      const fontSize = Math.round((p.fontSize || 0.04) * videoWidth)
+      const fontColor = cssColorToFFmpeg(p.fontColor || '#ffffff')
+      // Center text within bounding box
+      const cx = Math.round((overlay.x + overlay.width / 2) * videoWidth)
+      const cy = Math.round((overlay.y + overlay.height / 2) * videoHeight)
 
       filters.push(
-        `[${currentStream}]drawtext=fontfile=font.ttf:text='${text}':fontsize=${fontSize}:fontcolor=${fontColor}:x=${x}:y=${y}:${enableExpr}[${nextStream}]`
+        `drawtext=fontfile=font.ttf:text='${text}':fontsize=${fontSize}:fontcolor=${fontColor}:x=${cx}-text_w/2:y=${cy}-text_h/2:${enableExpr}`
       )
     } else if (overlay.type === 'rect') {
       const p = overlay.properties
-      const x = Math.round(overlay.x)
-      const y = Math.round(overlay.y)
-      const w = Math.round(overlay.width)
-      const h = Math.round(overlay.height)
-      const strokeColor = p.strokeColor || 'white'
-      const strokeWidth = Math.round(p.strokeWidth || 2)
+      const x = Math.round(overlay.x * videoWidth)
+      const y = Math.round(overlay.y * videoHeight)
+      const w = Math.round(overlay.width * videoWidth)
+      const h = Math.round(overlay.height * videoHeight)
+      const strokeColor = cssColorToFFmpeg(p.strokeColor || '#ffffff')
+      const strokeWidth = Math.round((p.strokeWidth || 0.005) * videoWidth)
+
+      if (p.fillColor) {
+        const ffFillColor = cssColorToFFmpeg(p.fillColor)
+        filters.push(
+          `drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=${ffFillColor}:t=fill:${enableExpr}`
+        )
+      }
 
       filters.push(
-        `[${currentStream}]drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=${strokeColor}:t=${strokeWidth}:${enableExpr}[${nextStream}]`
+        `drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=${strokeColor}:t=${strokeWidth}:${enableExpr}`
       )
     } else if (overlay.type === 'arrow') {
-      // FFmpeg.wasm does not have a drawline filter, skip arrow overlays
       continue
     }
-
-    currentStream = nextStream
   }
 
   if (filters.length === 0) {
     return 'null'
   }
 
-  return filters.join(';')
+  return filters.join(',')
 }
