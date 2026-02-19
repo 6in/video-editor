@@ -77,7 +77,6 @@ export function ExportButton({
           videoHeight,
           duration,
           fps: 10,
-          scale: 480,
           onProgress: setProgress,
         })
       }

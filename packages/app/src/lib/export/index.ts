@@ -107,7 +107,6 @@ export interface GifExportOptions {
   videoHeight: number
   duration: number
   fps?: number
-  scale?: number
   onProgress: (progress: ExportProgress) => void
 }
 
@@ -115,7 +114,7 @@ export async function exportGif(
   ffmpeg: FFmpeg,
   options: GifExportOptions
 ): Promise<Blob> {
-  const { videoBlob, overlays, overlayTimings, videoWidth, videoHeight, duration, fps = 10, scale = 480, onProgress } = options
+  const { videoBlob, overlays, overlayTimings, videoWidth, videoHeight, duration, fps = 10, onProgress } = options
 
   try {
     onProgress({ phase: 'loading', progress: 0, message: '動画を読み込んでいます...' })
@@ -141,7 +140,7 @@ export async function exportGif(
 
     // For GIF we need to append palette generation to the filter chain
     // Extract the filter_complex or -vf and append GIF-specific filters
-    const gifArgs = buildGifArgs(args, fps, scale)
+    const gifArgs = buildGifArgs(args, fps)
 
     let lastProgress = 20
     ffmpeg.on('progress', ({ progress, time }) => {
@@ -395,26 +394,24 @@ function buildFFmpegArgs(
 }
 
 /** Adapt MP4 args for GIF export (append palette generation) */
-function buildGifArgs(mp4Args: string[], fps: number, scale: number): string[] {
-  // Find if there's a -filter_complex or -vf
+function buildGifArgs(mp4Args: string[], fps: number): string[] {
+  const palettePart = `fps=${fps},split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5`
+
   const fcIdx = mp4Args.indexOf('-filter_complex')
   const vfIdx = mp4Args.indexOf('-vf')
 
   if (fcIdx >= 0) {
     // Has -filter_complex with arrow overlays
-    // Replace [out] label with GIF palette chain
     const fc = mp4Args[fcIdx + 1]
-    // Change the last output label from [out] to apply GIF filters
     const gifFc = fc.replace(
       /\[out\]$/,
-      `[pre];[pre]fps=${fps},scale=${scale}:-1:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5[out]`
+      `[pre];[pre]${palettePart}[out]`
     )
-    // Copy args but replace filter_complex content and remove -map 0:a?
     const result: string[] = []
     for (let i = 0; i < mp4Args.length; i++) {
       if (mp4Args[i] === '-filter_complex') {
         result.push('-filter_complex', gifFc)
-        i++ // skip original filter value
+        i++
       } else if (mp4Args[i] === '-map' && mp4Args[i + 1] === '0:a?') {
         i++ // skip audio map for GIF
       } else {
@@ -423,14 +420,10 @@ function buildGifArgs(mp4Args: string[], fps: number, scale: number): string[] {
     }
     return result
   } else if (vfIdx >= 0) {
-    // Simple -vf filter
     const vf = mp4Args[vfIdx + 1]
-    const gifVf = vf === 'null'
-      ? `fps=${fps},scale=${scale}:-1:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5`
-      : `${vf},fps=${fps},scale=${scale}:-1:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5`
+    const gifVf = vf === 'null' ? palettePart : `${vf},${palettePart}`
     return ['-vf', gifVf]
   }
 
-  // Fallback
-  return ['-vf', `fps=${fps},scale=${scale}:-1:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5`]
+  return ['-vf', palettePart]
 }
