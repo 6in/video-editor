@@ -86,12 +86,11 @@ function Editor() {
     },
   }))
 
-  const previewContainerRef = useRef<HTMLDivElement>(null)
+  const [previewContainerEl, setPreviewContainerEl] = useState<HTMLDivElement | null>(null)
   const [containerSize, setContainerSize] = useState({ width: 640, height: 360 })
 
   useEffect(() => {
-    const el = previewContainerRef.current
-    if (!el) return
+    if (!previewContainerEl) return
     const observer = new ResizeObserver((entries) => {
       const entry = entries[0]
       if (entry) {
@@ -101,9 +100,9 @@ function Editor() {
         })
       }
     })
-    observer.observe(el)
+    observer.observe(previewContainerEl)
     return () => observer.disconnect()
-  }, [])
+  }, [previewContainerEl])
 
   const aspectRatio = nativeVideoWidth / nativeVideoHeight
   const fitWidth = Math.min(containerSize.width, containerSize.height * aspectRatio)
@@ -803,7 +802,7 @@ useEffect(() => {
 
       <div className="flex-1 flex flex-col min-h-0">
         <div className="flex-1 bg-black relative overflow-hidden flex flex-col min-h-0">
-<div ref={previewContainerRef} className="flex-1 flex items-center justify-center overflow-hidden">
+<div ref={setPreviewContainerEl} className="flex-1 flex items-center justify-center overflow-hidden">
           {(() => {
             if (videoId || recordingStream) {
               return (
