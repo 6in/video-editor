@@ -21,7 +21,8 @@ import type { OverlayData, EditData, ClipProperties } from './types'
 import type { Track, ClipData } from '@movie-editor/components'
 import {
   ArrowLeft, Save, Video, Circle, Trash2, Scissors,
-  Play, Pause, ChevronsLeft, ChevronsRight, GripHorizontal, Mic
+  Play, Pause, ChevronsLeft, ChevronsRight, GripHorizontal, Mic,
+  ZoomIn, ZoomOut,
 } from 'lucide-react'
 import type { CutRegion } from './lib/cut-regions'
 import { extractWaveformPeaks } from './lib/audio-waveform'
@@ -113,7 +114,7 @@ function Editor() {
   const height = Math.floor(fitHeight)
 
   const fps = 30
-  const zoom = 50
+  const [zoom, setZoom] = useState(50)
 
   const loadProjectData = useCallback(async () => {
     if (!currentProject) return
@@ -1079,11 +1080,29 @@ useEffect(() => {
         </div>
       </div>
 
-      <div 
-        className="h-6 bg-gray-700 cursor-row-resize flex items-center justify-center hover:bg-gray-600 transition-colors"
-        onMouseDown={handleTimelineResizeStart}
+      <div
+        className="h-6 bg-gray-700 flex items-center transition-colors"
       >
-        <GripHorizontal className="w-6 h-4 text-gray-400" />
+        <div
+          className="flex-1 h-full cursor-row-resize flex items-center justify-center hover:bg-gray-600"
+          onMouseDown={handleTimelineResizeStart}
+        >
+          <GripHorizontal className="w-6 h-4 text-gray-400" />
+        </div>
+        <div className="flex items-center gap-1.5 px-3 border-l border-gray-600">
+          <ZoomOut className="w-3.5 h-3.5 text-gray-400" />
+          <input
+            type="range"
+            min={10}
+            max={200}
+            step={5}
+            value={zoom}
+            onChange={(e) => setZoom(Number(e.target.value))}
+            className="w-24 h-1 accent-blue-500 cursor-pointer"
+          />
+          <ZoomIn className="w-3.5 h-3.5 text-gray-400" />
+          <span className="text-xs text-gray-400 w-8 text-right">{zoom}%</span>
+        </div>
       </div>
 
       <div style={{ height: timelineHeight }} className="flex-shrink-0">
@@ -1124,6 +1143,7 @@ useEffect(() => {
           onClipTrim={(clipId, newStartTime, newDuration) => {
             updateClip(clipId, { startTime: newStartTime, duration: newDuration })
           }}
+          onZoomChange={setZoom}
         />
       </div>
       <Dialog {...dialogProps} />

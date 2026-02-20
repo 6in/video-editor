@@ -21,6 +21,7 @@ export interface TimelineProps {
   onTimeChange?: (time: number) => void
   onClipMove?: (clipId: string, newStartTime: number, newTrackId?: string) => void
   onClipTrim?: (clipId: string, newStartTime: number, newDuration: number) => void
+  onZoomChange?: (zoom: number) => void
 }
 
 export function Timeline({
@@ -36,6 +37,7 @@ export function Timeline({
   onTimeChange,
   onClipMove,
   onClipTrim,
+  onZoomChange,
 }: TimelineProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const trackRefs = useRef<Map<string, HTMLDivElement>>(new Map())
@@ -308,6 +310,14 @@ export function Timeline({
     return true
   }
 
+  const handleWheel = useCallback((e: React.WheelEvent) => {
+    if (!e.ctrlKey && !e.metaKey) return
+    e.preventDefault()
+    const delta = e.deltaY > 0 ? -5 : 5
+    const newZoom = Math.max(10, Math.min(200, zoom + delta))
+    if (newZoom !== zoom) onZoomChange?.(newZoom)
+  }, [zoom, onZoomChange])
+
   return (
     <div className="flex flex-col h-full bg-gray-900 select-none">
       <div className="h-12 bg-gray-800 flex items-center justify-center gap-2 border-b border-gray-700">
@@ -337,7 +347,7 @@ export function Timeline({
         </div>
       </div>
 
-      <div className="flex-1 overflow-auto relative" ref={containerRef} onScroll={handleScroll}>
+      <div className="flex-1 overflow-auto relative" ref={containerRef} onScroll={handleScroll} onWheel={handleWheel}>
         <div style={{ width: Math.max(duration * zoom, 800), minWidth: '100%' }}>
           {tracks.map((track) => {
             const isDropTarget = dragState && 
