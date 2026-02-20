@@ -29,7 +29,7 @@ import { extractWaveformPeaks } from './lib/audio-waveform'
 
 const MIN_TIMELINE_HEIGHT = 150
 const MAX_TIMELINE_HEIGHT = 500
-const DEFAULT_TIMELINE_HEIGHT = 360
+const DEFAULT_TIMELINE_HEIGHT = 420
 
 function Editor() {
   const { currentProject, closeProject } = useProjectStore()
