@@ -1,6 +1,7 @@
 import { clsx } from 'clsx'
 import { useRef, useState, useEffect, useCallback } from 'react'
 import { TimeRuler } from './TimeRuler'
+import { WaveformCanvas } from './WaveformCanvas'
 import type { Track, ClipData } from './types'
 
 type DragMode = 'move' | 'trim-start' | 'trim-end'
@@ -20,6 +21,7 @@ export interface TimelineProps {
   onTimeChange?: (time: number) => void
   onClipMove?: (clipId: string, newStartTime: number, newTrackId?: string) => void
   onClipTrim?: (clipId: string, newStartTime: number, newDuration: number) => void
+  onZoomChange?: (zoom: number) => void
 }
 
 export function Timeline({
@@ -35,6 +37,7 @@ export function Timeline({
   onTimeChange,
   onClipMove,
   onClipTrim,
+  onZoomChange,
 }: TimelineProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const trackRefs = useRef<Map<string, HTMLDivElement>>(new Map())
@@ -131,8 +134,8 @@ export function Timeline({
     onClipSelect?.(clip.id)
     onTimeChange?.(clip.startTime)
 
-    // Video clips are locked - no drag/trim
-    if (clip.type === 'video') return
+    // Video and Audio clips are locked - no drag/trim
+    if (clip.type === 'video' || clip.type === 'audio') return
 
     setDragState({
       mode,
@@ -307,6 +310,14 @@ export function Timeline({
     return true
   }
 
+  const handleWheel = useCallback((e: React.WheelEvent) => {
+    if (!e.ctrlKey && !e.metaKey) return
+    e.preventDefault()
+    const delta = e.deltaY > 0 ? -5 : 5
+    const newZoom = Math.max(10, Math.min(200, zoom + delta))
+    if (newZoom !== zoom) onZoomChange?.(newZoom)
+  }, [zoom, onZoomChange])
+
   return (
     <div className="flex flex-col h-full bg-gray-900 select-none">
       <div className="h-12 bg-gray-800 flex items-center justify-center gap-2 border-b border-gray-700">
@@ -336,7 +347,7 @@ export function Timeline({
         </div>
       </div>
 
-      <div className="flex-1 overflow-auto relative" ref={containerRef} onScroll={handleScroll}>
+      <div className="flex-1 overflow-auto relative" ref={containerRef} onScroll={handleScroll} onWheel={handleWheel}>
         <div style={{ width: Math.max(duration * zoom, 800), minWidth: '100%' }}>
           {tracks.map((track) => {
             const isDropTarget = dragState && 
@@ -376,7 +387,7 @@ export function Timeline({
                     const isTrimming = isDragging && dragState.mode !== 'move'
                     const isSelected = clip.id === selectedClipId
                     const isCut = clip.type === 'cut'
-                    const isLocked = clip.type === 'video'
+                    const isLocked = clip.type === 'video' || clip.type === 'audio'
 
                     return (
                       <div
@@ -412,7 +423,15 @@ export function Timeline({
                           />
                         )}
 
-                        <span className="text-xs text-white px-2 truncate block leading-10 pointer-events-none">
+                        {clip.type === 'audio' && clip.properties?.waveformPeaks && clip.properties.waveformPeaks.length > 0 && (
+                          <WaveformCanvas
+                            peaks={clip.properties.waveformPeaks}
+                            width={display.duration * zoom}
+                            height={38}
+                          />
+                        )}
+
+                        <span className="text-xs text-white px-2 truncate block leading-10 pointer-events-none relative z-10 drop-shadow-md">
                           {isLocked && <span className="mr-1">&#x1f512;</span>}{isCut ? '✂ Cut' : clip.type}
                         </span>
 

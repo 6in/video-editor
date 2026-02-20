@@ -21,13 +21,15 @@ import type { OverlayData, EditData, ClipProperties } from './types'
 import type { Track, ClipData } from '@movie-editor/components'
 import {
   ArrowLeft, Save, Video, Circle, Trash2, Scissors,
-  Play, Pause, ChevronsLeft, ChevronsRight, GripHorizontal, Mic
+  Play, Pause, ChevronsLeft, ChevronsRight, GripHorizontal, Mic,
+  ZoomIn, ZoomOut,
 } from 'lucide-react'
 import type { CutRegion } from './lib/cut-regions'
+import { extractWaveformPeaks } from './lib/audio-waveform'
 
 const MIN_TIMELINE_HEIGHT = 150
 const MAX_TIMELINE_HEIGHT = 500
-const DEFAULT_TIMELINE_HEIGHT = 360
+const DEFAULT_TIMELINE_HEIGHT = 420
 
 function Editor() {
   const { currentProject, closeProject } = useProjectStore()
@@ -112,7 +114,7 @@ function Editor() {
   const height = Math.floor(fitHeight)
 
   const fps = 30
-  const zoom = 50
+  const [zoom, setZoom] = useState(50)
 
   const loadProjectData = useCallback(async () => {
     if (!currentProject) return
@@ -289,6 +291,33 @@ function Editor() {
         setVideoId(id)
         setRecording({ blob, duration: editData.videoDuration || 0 })
         console.log('✅ Video and recording restored')
+
+        // Migration: add audio clip if audio track has no clips
+        const finalTracks2 = getTracks()
+        const audioTrack = finalTracks2.find(t => t.type === 'audio')
+        if (audioTrack && audioTrack.clips.length === 0) {
+          const videoTrack = finalTracks2.find(t => t.type === 'video')
+          const videoClip = videoTrack?.clips[0]
+          if (videoClip) {
+            console.log('🔄 Migrating: adding audio clip with waveform')
+            let waveformPeaks: number[] = []
+            try {
+              waveformPeaks = await extractWaveformPeaks(blob)
+            } catch (err) {
+              console.warn('⚠️ Waveform extraction failed during migration:', err)
+            }
+            addClip(audioTrack.id, {
+              trackId: audioTrack.id,
+              type: 'audio',
+              startTime: 0,
+              duration: videoClip.duration,
+              sourceOffset: 0,
+              sourceFileId: videoClip.sourceFileId,
+              cutRegions: [],
+              properties: { waveformPeaks },
+            })
+          }
+        }
       } else {
         // No video - restore overlays as-is (they'll be in display space = video space since defaults match)
         if (pendingOverlays) {
@@ -603,6 +632,29 @@ useEffect(() => {
         console.log('✅ Clip added to timeline')
       } else {
         console.warn('⚠️ No video track found!')
+      }
+
+      // Auto-create audio clip with waveform
+      const audioTrack = tracks.find(t => t.type === 'audio')
+      if (audioTrack) {
+        let waveformPeaks: number[] = []
+        try {
+          waveformPeaks = await extractWaveformPeaks(result.blob)
+          console.log('🎵 Waveform extracted:', waveformPeaks.length, 'peaks')
+        } catch (err) {
+          console.warn('⚠️ Waveform extraction failed:', err)
+        }
+        addClip(audioTrack.id, {
+          trackId: audioTrack.id,
+          type: 'audio',
+          startTime: 0,
+          duration: result.duration,
+          sourceOffset: 0,
+          sourceFileId: id,
+          cutRegions: [],
+          properties: { waveformPeaks },
+        })
+        console.log('✅ Audio clip added to timeline')
       }
     } catch (error) {
       console.error('Failed to handle recording:', error)
@@ -1028,11 +1080,29 @@ useEffect(() => {
         </div>
       </div>
 
-      <div 
-        className="h-6 bg-gray-700 cursor-row-resize flex items-center justify-center hover:bg-gray-600 transition-colors"
-        onMouseDown={handleTimelineResizeStart}
+      <div
+        className="h-6 bg-gray-700 flex items-center transition-colors"
       >
-        <GripHorizontal className="w-6 h-4 text-gray-400" />
+        <div
+          className="flex-1 h-full cursor-row-resize flex items-center justify-center hover:bg-gray-600"
+          onMouseDown={handleTimelineResizeStart}
+        >
+          <GripHorizontal className="w-6 h-4 text-gray-400" />
+        </div>
+        <div className="flex items-center gap-1.5 px-3 border-l border-gray-600">
+          <ZoomOut className="w-3.5 h-3.5 text-gray-400" />
+          <input
+            type="range"
+            min={10}
+            max={200}
+            step={5}
+            value={zoom}
+            onChange={(e) => setZoom(Number(e.target.value))}
+            className="w-24 h-1 accent-blue-500 cursor-pointer"
+          />
+          <ZoomIn className="w-3.5 h-3.5 text-gray-400" />
+          <span className="text-xs text-gray-400 w-8 text-right">{zoom}%</span>
+        </div>
       </div>
 
       <div style={{ height: timelineHeight }} className="flex-shrink-0">
@@ -1073,6 +1143,7 @@ useEffect(() => {
           onClipTrim={(clipId, newStartTime, newDuration) => {
             updateClip(clipId, { startTime: newStartTime, duration: newDuration })
           }}
+          onZoomChange={setZoom}
         />
       </div>
       <Dialog {...dialogProps} />
