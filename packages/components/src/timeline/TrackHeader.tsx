@@ -3,7 +3,7 @@ import { Eye, EyeOff, Volume2, VolumeX } from 'lucide-react'
 
 export interface TrackHeaderProps {
   name: string
-  type: 'video' | 'audio' | 'overlay'
+  type: 'video' | 'audio' | 'overlay' | 'cut'
   muted?: boolean
   visible?: boolean
   onToggleMute?: () => void
@@ -32,7 +32,8 @@ export function TrackHeader({
           'w-2 h-2 rounded-full flex-shrink-0',
           type === 'video' && 'bg-blue-500',
           type === 'audio' && 'bg-green-500',
-          type === 'overlay' && 'bg-purple-500'
+          type === 'overlay' && 'bg-purple-500',
+          type === 'cut' && 'bg-red-500'
         )}
       />
 

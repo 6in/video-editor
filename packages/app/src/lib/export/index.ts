@@ -1,6 +1,7 @@
 import type { FFmpeg } from '@ffmpeg/ffmpeg'
 import { fetchFile } from '@ffmpeg/util'
 import type { Overlay } from '@/components/OverlayEditor/types'
+import { getKeepSegments, type CutRegion } from '@/lib/cut-regions'
 
 export interface ExportProgress {
   phase: 'loading' | 'processing' | 'complete' | 'error'
@@ -18,6 +19,7 @@ export interface ExportOptions {
   videoBlob: Blob
   overlays: Overlay[]
   overlayTimings?: OverlayTiming[]
+  cutRegions?: CutRegion[]
   videoWidth: number
   videoHeight: number
   duration: number
@@ -28,7 +30,8 @@ export async function exportVideo(
   ffmpeg: FFmpeg,
   options: ExportOptions
 ): Promise<Blob> {
-  const { videoBlob, overlays, overlayTimings, videoWidth, videoHeight, duration, onProgress } = options
+  const { videoBlob, overlays, overlayTimings, cutRegions, videoWidth, videoHeight, duration, onProgress } = options
+  const hasCuts = cutRegions && cutRegions.length > 0
 
   try {
     onProgress({ phase: 'loading', progress: 0, message: '動画を読み込んでいます...' })
@@ -46,9 +49,12 @@ export async function exportVideo(
     const arrowOverlays = overlays.filter(o => o.type === 'arrow')
     const arrowFiles = await writeArrowPNGs(ffmpeg, arrowOverlays, videoWidth, videoHeight)
 
-    const { args, hasFilter } = buildFFmpegArgs(
-      overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings
-    )
+    let args: string[]
+    if (hasCuts) {
+      args = buildCutArgs(overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings, cutRegions).args
+    } else {
+      args = buildFFmpegArgs(overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings).args
+    }
 
     onProgress({ phase: 'processing', progress: 20, message: 'エンコード中...' })
 
@@ -103,6 +109,7 @@ export interface GifExportOptions {
   videoBlob: Blob
   overlays: Overlay[]
   overlayTimings?: OverlayTiming[]
+  cutRegions?: CutRegion[]
   videoWidth: number
   videoHeight: number
   duration: number
@@ -114,7 +121,8 @@ export async function exportGif(
   ffmpeg: FFmpeg,
   options: GifExportOptions
 ): Promise<Blob> {
-  const { videoBlob, overlays, overlayTimings, videoWidth, videoHeight, duration, fps = 10, onProgress } = options
+  const { videoBlob, overlays, overlayTimings, cutRegions, videoWidth, videoHeight, duration, fps = 10, onProgress } = options
+  const hasCuts = cutRegions && cutRegions.length > 0
 
   try {
     onProgress({ phase: 'loading', progress: 0, message: '動画を読み込んでいます...' })
@@ -132,15 +140,15 @@ export async function exportGif(
     const arrowOverlays = overlays.filter(o => o.type === 'arrow')
     const arrowFiles = await writeArrowPNGs(ffmpeg, arrowOverlays, videoWidth, videoHeight)
 
-    const { args, hasFilter } = buildFFmpegArgs(
-      overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings
-    )
+    let gifArgs: string[]
+    if (hasCuts) {
+      gifArgs = buildCutArgs(overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings, cutRegions, { fps }).args
+    } else {
+      const { args } = buildFFmpegArgs(overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings)
+      gifArgs = buildGifArgs(args, fps)
+    }
 
     onProgress({ phase: 'processing', progress: 20, message: 'パレット生成中...' })
-
-    // For GIF we need to append palette generation to the filter chain
-    // Extract the filter_complex or -vf and append GIF-specific filters
-    const gifArgs = buildGifArgs(args, fps)
 
     let lastProgress = 20
     ffmpeg.on('progress', ({ progress, time }) => {
@@ -426,4 +434,184 @@ function buildGifArgs(mp4Args: string[], fps: number): string[] {
   }
 
   return ['-vf', palettePart]
+}
+
+/**
+ * Compute adjusted overlay timing in post-cut timeline.
+ * Returns null if overlay is entirely within cut regions.
+ */
+function getAdjustedTiming(
+  origStart: number,
+  origEnd: number,
+  cutRegions: CutRegion[],
+  duration: number,
+): { start: number; end: number } | null {
+  const segments = getKeepSegments(cutRegions, duration)
+
+  let adjStart = -1
+  let adjEnd = -1
+  let elapsed = 0
+
+  for (const seg of segments) {
+    const overlapStart = Math.max(origStart, seg.start)
+    const overlapEnd = Math.min(origEnd, seg.end)
+
+    if (overlapStart < overlapEnd) {
+      const visStart = elapsed + (overlapStart - seg.start)
+      const visEnd = elapsed + (overlapEnd - seg.start)
+      if (adjStart < 0) adjStart = visStart
+      adjEnd = visEnd
+    }
+
+    elapsed += seg.end - seg.start
+  }
+
+  if (adjStart < 0 || adjEnd < 0) return null
+  return { start: adjStart, end: adjEnd }
+}
+
+/**
+ * Build FFmpeg args for export with cut regions (trim+concat+adjusted overlays).
+ * Uses -filter_complex for everything: trim segments, concat, overlay filters.
+ */
+function buildCutArgs(
+  overlays: Overlay[],
+  arrowFiles: ArrowFile[],
+  videoWidth: number,
+  videoHeight: number,
+  duration: number,
+  overlayTimings: OverlayTiming[] | undefined,
+  cutRegions: CutRegion[],
+  gifOptions?: { fps: number },
+): { args: string[] } {
+  const segments = getKeepSegments(cutRegions, duration)
+  const n = segments.length
+  const isGif = !!gifOptions
+
+  const timingMap = new Map<string, OverlayTiming>()
+  if (overlayTimings) {
+    for (const t of overlayTimings) {
+      timingMap.set(t.overlayId, t)
+    }
+  }
+
+  const parts: string[] = []
+
+  // 1. Trim each keep segment
+  for (let i = 0; i < n; i++) {
+    const seg = segments[i]
+    parts.push(`[0:v]trim=${seg.start}:${seg.end},setpts=PTS-STARTPTS[v${i}]`)
+    if (!isGif) {
+      parts.push(`[0:a]atrim=${seg.start}:${seg.end},asetpts=PTS-STARTPTS[a${i}]`)
+    }
+  }
+
+  // 2. Concat segments
+  if (isGif) {
+    const inputs = segments.map((_, i) => `[v${i}]`).join('')
+    parts.push(`${inputs}concat=n=${n}:v=1:a=0[cv]`)
+  } else {
+    const inputs = segments.map((_, i) => `[v${i}][a${i}]`).join('')
+    parts.push(`${inputs}concat=n=${n}:v=1:a=1[cv][ca]`)
+  }
+
+  // 3. Build overlay filters (drawtext/drawbox) with adjusted timings
+  const vfFilters: string[] = []
+  for (const overlay of overlays) {
+    if (overlay.type === 'text') {
+      const p = overlay.properties
+      const timing = timingMap.get(overlay.id)
+      const origStart = timing ? timing.startTime : 0
+      const origEnd = timing ? timing.endTime : duration
+      const adj = getAdjustedTiming(origStart, origEnd, cutRegions, duration)
+      if (!adj) continue
+
+      const enableExpr = `enable='between(t,${adj.start},${adj.end})'`
+      const text = (p.text || 'Text').replace(/'/g, "\\'").replace(/:/g, '\\:')
+      const fontSize = Math.round((p.fontSize || 0.04) * videoWidth)
+      const fontColor = cssColorToFFmpeg(p.fontColor || '#ffffff')
+      const cx = Math.round((overlay.x + overlay.width / 2) * videoWidth)
+      const cy = Math.round((overlay.y + overlay.height / 2) * videoHeight)
+
+      vfFilters.push(
+        `drawtext=fontfile=font.ttf:text='${text}':fontsize=${fontSize}:fontcolor=${fontColor}:x=${cx}-text_w/2:y=${cy}-text_h/2:${enableExpr}`
+      )
+    } else if (overlay.type === 'rect') {
+      const p = overlay.properties
+      const timing = timingMap.get(overlay.id)
+      const origStart = timing ? timing.startTime : 0
+      const origEnd = timing ? timing.endTime : duration
+      const adj = getAdjustedTiming(origStart, origEnd, cutRegions, duration)
+      if (!adj) continue
+
+      const enableExpr = `enable='between(t,${adj.start},${adj.end})'`
+      const x = Math.round(overlay.x * videoWidth)
+      const y = Math.round(overlay.y * videoHeight)
+      const w = Math.round(overlay.width * videoWidth)
+      const h = Math.round(overlay.height * videoHeight)
+      const strokeColor = cssColorToFFmpeg(p.strokeColor || '#ffffff')
+      const strokeWidth = Math.round((p.strokeWidth || 0.005) * videoWidth)
+
+      if (p.fillColor) {
+        const ffFillColor = cssColorToFFmpeg(p.fillColor)
+        vfFilters.push(
+          `drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=${ffFillColor}:t=fill:${enableExpr}`
+        )
+      }
+      vfFilters.push(
+        `drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=${strokeColor}:t=${strokeWidth}:${enableExpr}`
+      )
+    }
+  }
+
+  // 4. Assemble filter chain on [cv]
+  const baseFilters = vfFilters.length > 0 ? vfFilters.join(',') : 'null'
+  const palettePart = isGif
+    ? `fps=${gifOptions!.fps},split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5`
+    : ''
+
+  const inputArgs: string[] = []
+  for (const af of arrowFiles) {
+    inputArgs.push('-i', af.filename)
+  }
+
+  if (arrowFiles.length === 0) {
+    if (isGif) {
+      const gifFilter = baseFilters === 'null' ? palettePart : `${baseFilters},${palettePart}`
+      parts.push(`[cv]${gifFilter}[out]`)
+    } else {
+      parts.push(`[cv]${baseFilters}[out]`)
+    }
+  } else {
+    // Apply drawtext/drawbox first, then arrow overlays
+    parts.push(`[cv]${baseFilters}[abase]`)
+
+    for (let i = 0; i < arrowFiles.length; i++) {
+      const af = arrowFiles[i]
+      const timing = timingMap.get(af.overlayId)
+      const origStart = timing ? timing.startTime : 0
+      const origEnd = timing ? timing.endTime : duration
+      const adj = getAdjustedTiming(origStart, origEnd, cutRegions, duration)
+      const start = adj ? adj.start : 0
+      const end = adj ? adj.end : 0
+
+      const inputIdx = i + 1
+      const prevLabel = i === 0 ? 'abase' : `atmp${i - 1}`
+      const isLast = i === arrowFiles.length - 1
+      const nextLabel = isLast ? (isGif ? 'pre' : 'out') : `atmp${i}`
+
+      parts.push(`[${prevLabel}][${inputIdx}:v]overlay=0:0:enable='between(t,${start},${end})'[${nextLabel}]`)
+    }
+
+    if (isGif) {
+      parts.push(`[pre]${palettePart}[out]`)
+    }
+  }
+
+  const filterComplex = parts.join(';')
+
+  if (isGif) {
+    return { args: [...inputArgs, '-filter_complex', filterComplex, '-map', '[out]'] }
+  }
+  return { args: [...inputArgs, '-filter_complex', filterComplex, '-map', '[out]', '-map', '[ca]'] }
 }

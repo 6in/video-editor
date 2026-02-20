@@ -17,12 +17,13 @@ import { PropertyEditor } from './components/PropertyEditor'
 import { useDialog } from './hooks/useDialog'
 import type { OverlayTiming } from './lib/export'
 import type { Overlay } from './components/OverlayEditor/types'
-import type { OverlayData, EditData, CutRegion, ClipProperties } from './types'
+import type { OverlayData, EditData, ClipProperties } from './types'
 import type { Track, ClipData } from '@movie-editor/components'
-import { 
-  ArrowLeft, Save, Video, Circle, Trash2, 
+import {
+  ArrowLeft, Save, Video, Circle, Trash2, Scissors,
   Play, Pause, ChevronsLeft, ChevronsRight, GripHorizontal, Mic
 } from 'lucide-react'
+import type { CutRegion } from './lib/cut-regions'
 
 const MIN_TIMELINE_HEIGHT = 150
 const MAX_TIMELINE_HEIGHT = 500
@@ -188,6 +189,13 @@ function Editor() {
             }
           })
           
+          // Migration: add Cut track if missing
+          const tracksAfterClips = getTracks()
+          if (!tracksAfterClips.some(t => t.type === 'cut')) {
+            console.log('🔄 Migrating: adding Cut track')
+            addTrack({ type: 'cut', name: 'Cut', muted: false, visible: true, clips: [] })
+          }
+
           // Final check
           const finalTracks = getTracks()
           console.log('🎯 Final check - all tracks in store:', {
@@ -202,6 +210,7 @@ function Editor() {
         }, 100)
       } else {
         console.log('🆕 Creating default tracks...')
+        addTrack({ type: 'cut', name: 'Cut', muted: false, visible: true, clips: [] })
         addTrack({ type: 'video', name: 'Video 1', muted: false, visible: true, clips: [] })
         addTrack({ type: 'audio', name: 'Audio 1', muted: false, visible: true, clips: [] })
         addTrack({ type: 'overlay', name: 'Overlay 1', muted: false, visible: true, clips: [] })
@@ -634,7 +643,15 @@ useEffect(() => {
         case 'Delete':
         case 'Backspace':
           e.preventDefault()
-          deleteSelectedOverlay()
+          if (selectedId) {
+            deleteSelectedOverlay()
+          } else if (selectedClipId) {
+            const clip = getClip(selectedClipId)
+            if (clip && clip.type === 'cut') {
+              removeClip(selectedClipId)
+              selectClip(null)
+            }
+          }
           break
         case 'ArrowLeft':
           e.preventDefault()
@@ -683,29 +700,60 @@ useEffect(() => {
     return timings
   }, [getTracks, timeline.tracks])
 
+  // Derive cut regions from Cut track clips
+  const cutRegions: CutRegion[] = useMemo(() => {
+    const tracks = getTracks()
+    const cutTrack = tracks.find(t => t.type === 'cut')
+    if (!cutTrack) return []
+    return cutTrack.clips.map(c => ({ start: c.startTime, end: c.startTime + c.duration }))
+  }, [getTracks, timeline.tracks])
+
+  const addCutRegion = () => {
+    const tracks = getTracks()
+    const cutTrack = tracks.find(t => t.type === 'cut')
+    if (!cutTrack) return
+    const maxDuration = recording?.duration || 10
+    const clipDuration = Math.min(2, maxDuration - currentTime)
+    if (clipDuration <= 0) return
+    addClip(cutTrack.id, {
+      trackId: cutTrack.id,
+      type: 'cut',
+      startTime: currentTime,
+      duration: clipDuration,
+      sourceOffset: 0,
+      sourceFileId: '',
+      cutRegions: [],
+      properties: {},
+    })
+  }
+
   const formatTime = (seconds: number) => {
     const m = Math.floor(seconds / 60)
     const s = Math.floor(seconds % 60)
     return `${m}:${String(s).padStart(2, '0')}`
   }
 
-  const timelineTracks: Track[] = timeline.tracks.map(track => ({
-    id: track.id,
-    type: track.type,
-    name: track.name,
-    muted: track.muted,
-    visible: track.visible,
-    clips: track.clips.map(clip => ({
-      id: clip.id,
-      trackId: clip.trackId,
-      type: clip.type,
-      startTime: clip.startTime,
-      duration: clip.duration,
-      sourceOffset: clip.sourceOffset,
-      sourceFileId: clip.sourceFileId,
-      properties: clip.properties,
-    })) as ClipData[],
-  }))
+  // Sort tracks: cut first, then video, audio, overlay
+  const trackOrder: Record<string, number> = { cut: 0, video: 1, audio: 2, overlay: 3 }
+  const timelineTracks: Track[] = [...timeline.tracks]
+    .sort((a, b) => (trackOrder[a.type] ?? 9) - (trackOrder[b.type] ?? 9))
+    .map(track => ({
+      id: track.id,
+      type: track.type,
+      name: track.name,
+      muted: track.muted,
+      visible: track.visible,
+      clips: track.clips.map(clip => ({
+        id: clip.id,
+        trackId: clip.trackId,
+        type: clip.type,
+        startTime: clip.startTime,
+        duration: clip.duration,
+        sourceOffset: clip.sourceOffset,
+        sourceFileId: clip.sourceFileId,
+        properties: clip.properties,
+      })) as ClipData[],
+    }))
 
   console.log('🎬 Timeline tracks for Timeline component:', {
     totalTracks: timelineTracks.length,
@@ -816,6 +864,7 @@ useEffect(() => {
                         isPlaying={isPlaying}
                         width={width}
                         height={height}
+                        cutRegions={cutRegions}
                         onTimeUpdate={(time) => {
                           console.log('⏰ Time update:', time)
                           setCurrentTime(time)
@@ -949,6 +998,14 @@ useEffect(() => {
           </button>
           <div className="w-px h-6 bg-gray-600 mx-2" />
           <button
+            onClick={addCutRegion}
+            className="flex items-center gap-1 px-3 py-1.5 bg-red-900/50 hover:bg-red-800/60 text-red-300 rounded text-sm"
+          >
+            <Scissors className="w-4 h-4" />
+            カット
+          </button>
+          <div className="w-px h-6 bg-gray-600 mx-2" />
+          <button
             onClick={deleteSelectedOverlay}
             disabled={!selectedId}
             className="px-3 py-1.5 bg-gray-700 hover:bg-red-900/50 text-red-300 rounded text-sm disabled:opacity-50 disabled:cursor-not-allowed"
@@ -962,6 +1019,7 @@ useEffect(() => {
               videoBlob={recording?.blob || null}
               overlays={overlays}
               overlayTimings={overlayTimings}
+              cutRegions={cutRegions}
               videoWidth={nativeVideoWidth}
               videoHeight={nativeVideoHeight}
               duration={recording?.duration || 0}

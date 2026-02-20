@@ -1,5 +1,6 @@
 import { useRef, useEffect, useCallback } from 'react'
 import { videoManager } from '@/lib/video-manager'
+import { isInCutRegion, getNextNonCutTime, type CutRegion } from '@/lib/cut-regions'
 
 export interface CanvasPreviewProps {
   videoId: string
@@ -7,6 +8,7 @@ export interface CanvasPreviewProps {
   isPlaying: boolean
   width?: number
   height?: number
+  cutRegions?: CutRegion[]
   onTimeUpdate?: (time: number) => void
   onEnded?: () => void
 }
@@ -17,6 +19,7 @@ export function CanvasPreview({
   isPlaying,
   width = 640,
   height = 360,
+  cutRegions = [],
   onTimeUpdate,
   onEnded,
 }: CanvasPreviewProps) {
@@ -95,8 +98,14 @@ export function CanvasPreview({
     const renderLoop = () => {
       const video = videoManager.getVideo(videoId)
       if (video) {
+        // Skip cut regions during playback
+        if (cutRegions.length > 0 && isInCutRegion(video.currentTime, cutRegions)) {
+          const skipTo = getNextNonCutTime(video.currentTime, cutRegions)
+          video.currentTime = skipTo
+        }
+
         onTimeUpdate?.(video.currentTime)
-        
+
         if (video.ended) {
           console.log('🏁 Video ended in render loop')
           onEnded?.()

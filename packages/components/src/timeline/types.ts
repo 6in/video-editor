@@ -1,6 +1,6 @@
 export interface Track {
   id: string
-  type: 'video' | 'audio' | 'overlay'
+  type: 'video' | 'audio' | 'overlay' | 'cut'
   name: string
   clips: ClipData[]
   muted: boolean
@@ -10,7 +10,7 @@ export interface Track {
 export interface ClipData {
   id: string
   trackId: string
-  type: 'video' | 'audio' | 'text' | 'arrow' | 'rect'
+  type: 'video' | 'audio' | 'text' | 'arrow' | 'rect' | 'cut'
   startTime: number
   duration: number
   sourceOffset: number

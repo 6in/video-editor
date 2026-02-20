@@ -3,11 +3,13 @@ import { Loader2, Film, Image, Download } from 'lucide-react'
 import { loadFFmpeg } from '@/lib/ffmpeg'
 import { exportVideo, exportGif, type ExportProgress, type OverlayTiming } from '@/lib/export'
 import type { Overlay } from '@/components/OverlayEditor/types'
+import type { CutRegion } from '@/lib/cut-regions'
 
 export interface ExportButtonProps {
   videoBlob: Blob | null
   overlays: Overlay[]
   overlayTimings?: OverlayTiming[]
+  cutRegions?: CutRegion[]
   videoWidth: number
   videoHeight: number
   duration: number
@@ -29,6 +31,7 @@ export function ExportButton({
   videoBlob,
   overlays,
   overlayTimings,
+  cutRegions,
   videoWidth,
   videoHeight,
   duration,
@@ -63,6 +66,7 @@ export function ExportButton({
           videoBlob,
           overlays,
           overlayTimings,
+          cutRegions,
           videoWidth,
           videoHeight,
           duration,
@@ -73,6 +77,7 @@ export function ExportButton({
           videoBlob,
           overlays,
           overlayTimings,
+          cutRegions,
           videoWidth,
           videoHeight,
           duration,

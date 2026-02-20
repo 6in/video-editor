@@ -2,7 +2,7 @@ import { clsx } from 'clsx'
 
 export interface ClipProps {
   id: string
-  type: 'video' | 'audio' | 'text' | 'arrow' | 'rect'
+  type: 'video' | 'audio' | 'text' | 'arrow' | 'rect' | 'cut'
   startTime: number
   duration: number
   zoom: number
@@ -45,6 +45,10 @@ export function Clip({
         left,
         width,
         backgroundColor: bgColor,
+        ...(type === 'cut' ? {
+          backgroundImage: 'repeating-linear-gradient(45deg, transparent, transparent 4px, rgba(0,0,0,0.25) 4px, rgba(0,0,0,0.25) 8px)',
+          opacity: 0.85,
+        } : {}),
       }}
       onClick={(e) => {
         e.stopPropagation()
@@ -97,6 +101,8 @@ function getTypeColor(type: ClipProps['type']): string {
       return '#dc2626'
     case 'rect':
       return '#ca8a04'
+    case 'cut':
+      return '#ef4444'
     default:
       return '#6b7280'
   }
@@ -114,6 +120,8 @@ function getTypeLabel(type: ClipProps['type']): string {
       return 'Arrow'
     case 'rect':
       return 'Rect'
+    case 'cut':
+      return '✂ Cut'
     default:
       return 'Clip'
   }
