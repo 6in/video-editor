@@ -1,6 +1,7 @@
 import { clsx } from 'clsx'
 import { useRef, useState, useEffect, useCallback } from 'react'
 import { TimeRuler } from './TimeRuler'
+import { WaveformCanvas } from './WaveformCanvas'
 import type { Track, ClipData } from './types'
 
 type DragMode = 'move' | 'trim-start' | 'trim-end'
@@ -131,8 +132,8 @@ export function Timeline({
     onClipSelect?.(clip.id)
     onTimeChange?.(clip.startTime)
 
-    // Video clips are locked - no drag/trim
-    if (clip.type === 'video') return
+    // Video and Audio clips are locked - no drag/trim
+    if (clip.type === 'video' || clip.type === 'audio') return
 
     setDragState({
       mode,
@@ -376,7 +377,7 @@ export function Timeline({
                     const isTrimming = isDragging && dragState.mode !== 'move'
                     const isSelected = clip.id === selectedClipId
                     const isCut = clip.type === 'cut'
-                    const isLocked = clip.type === 'video'
+                    const isLocked = clip.type === 'video' || clip.type === 'audio'
 
                     return (
                       <div
@@ -412,7 +413,15 @@ export function Timeline({
                           />
                         )}
 
-                        <span className="text-xs text-white px-2 truncate block leading-10 pointer-events-none">
+                        {clip.type === 'audio' && clip.properties?.waveformPeaks && clip.properties.waveformPeaks.length > 0 && (
+                          <WaveformCanvas
+                            peaks={clip.properties.waveformPeaks}
+                            width={display.duration * zoom}
+                            height={38}
+                          />
+                        )}
+
+                        <span className="text-xs text-white px-2 truncate block leading-10 pointer-events-none relative z-10 drop-shadow-md">
                           {isLocked && <span className="mr-1">&#x1f512;</span>}{isCut ? '✂ Cut' : clip.type}
                         </span>
 

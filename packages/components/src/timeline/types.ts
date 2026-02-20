@@ -40,6 +40,7 @@ export interface ClipData {
     fillColor?: string
     posX?: number
     posY?: number
+    waveformPeaks?: number[]
   }
 }
 

@@ -93,6 +93,7 @@ export interface ClipProperties {
   borderRadius?: number
   posX?: number
   posY?: number
+  waveformPeaks?: number[]
 }
 
 export type AppScreen = 'project-list' | 'editor'

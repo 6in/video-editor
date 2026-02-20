@@ -24,6 +24,7 @@ import {
   Play, Pause, ChevronsLeft, ChevronsRight, GripHorizontal, Mic
 } from 'lucide-react'
 import type { CutRegion } from './lib/cut-regions'
+import { extractWaveformPeaks } from './lib/audio-waveform'
 
 const MIN_TIMELINE_HEIGHT = 150
 const MAX_TIMELINE_HEIGHT = 500
@@ -289,6 +290,33 @@ function Editor() {
         setVideoId(id)
         setRecording({ blob, duration: editData.videoDuration || 0 })
         console.log('✅ Video and recording restored')
+
+        // Migration: add audio clip if audio track has no clips
+        const finalTracks2 = getTracks()
+        const audioTrack = finalTracks2.find(t => t.type === 'audio')
+        if (audioTrack && audioTrack.clips.length === 0) {
+          const videoTrack = finalTracks2.find(t => t.type === 'video')
+          const videoClip = videoTrack?.clips[0]
+          if (videoClip) {
+            console.log('🔄 Migrating: adding audio clip with waveform')
+            let waveformPeaks: number[] = []
+            try {
+              waveformPeaks = await extractWaveformPeaks(blob)
+            } catch (err) {
+              console.warn('⚠️ Waveform extraction failed during migration:', err)
+            }
+            addClip(audioTrack.id, {
+              trackId: audioTrack.id,
+              type: 'audio',
+              startTime: 0,
+              duration: videoClip.duration,
+              sourceOffset: 0,
+              sourceFileId: videoClip.sourceFileId,
+              cutRegions: [],
+              properties: { waveformPeaks },
+            })
+          }
+        }
       } else {
         // No video - restore overlays as-is (they'll be in display space = video space since defaults match)
         if (pendingOverlays) {
@@ -603,6 +631,29 @@ useEffect(() => {
         console.log('✅ Clip added to timeline')
       } else {
         console.warn('⚠️ No video track found!')
+      }
+
+      // Auto-create audio clip with waveform
+      const audioTrack = tracks.find(t => t.type === 'audio')
+      if (audioTrack) {
+        let waveformPeaks: number[] = []
+        try {
+          waveformPeaks = await extractWaveformPeaks(result.blob)
+          console.log('🎵 Waveform extracted:', waveformPeaks.length, 'peaks')
+        } catch (err) {
+          console.warn('⚠️ Waveform extraction failed:', err)
+        }
+        addClip(audioTrack.id, {
+          trackId: audioTrack.id,
+          type: 'audio',
+          startTime: 0,
+          duration: result.duration,
+          sourceOffset: 0,
+          sourceFileId: id,
+          cutRegions: [],
+          properties: { waveformPeaks },
+        })
+        console.log('✅ Audio clip added to timeline')
       }
     } catch (error) {
       console.error('Failed to handle recording:', error)
