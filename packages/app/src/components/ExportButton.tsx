@@ -89,6 +89,7 @@ export function ExportButton({
       const ext = type === 'mp4' ? 'mp4' : 'gif'
       exportedBlobRef.current = blob
       exportedFileNameRef.current = `export-${Date.now()}.${ext}`
+      triggerDownload(blob, exportedFileNameRef.current)
 
       onExportComplete?.(blob, type)
     } catch (error) {
@@ -96,7 +97,7 @@ export function ExportButton({
       setProgress({
         phase: 'error',
         progress: 0,
-        message: `エクスポートに失敗しました: ${error}`,
+        message: `エキスポートに失敗しました: ${error}`,
       })
     }
   }
@@ -197,7 +198,7 @@ export function ExportButton({
             )}
 
             {progress.phase === 'complete' && (
-              <div className="mt-4 flex gap-3">
+              <div className="mt-4 flex gap-3 justify-center">
                 <button
                   onClick={handleDownload}
                   className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded font-medium text-sm"

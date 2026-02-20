@@ -22,7 +22,7 @@ import type { Track, ClipData } from '@movie-editor/components'
 import {
   ArrowLeft, Save, Video, Circle, Trash2, Scissors,
   Play, Pause, ChevronsLeft, ChevronsRight, GripHorizontal, Mic,
-  ZoomIn, ZoomOut,
+  ZoomIn, ZoomOut, Loader2,
 } from 'lucide-react'
 import type { CutRegion } from './lib/cut-regions'
 import { extractWaveformPeaks } from './lib/audio-waveform'
@@ -59,6 +59,7 @@ function Editor() {
   const [isSaving, setIsSaving] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [isRecording, setIsRecording] = useState(false)
+  const [isRecordingPreparing, setIsRecordingPreparing] = useState(false)
   const [nativeVideoWidth, setNativeVideoWidth] = useState(640)
   const [nativeVideoHeight, setNativeVideoHeight] = useState(360)
   const [timelineHeight, setTimelineHeight] = useState(DEFAULT_TIMELINE_HEIGHT)
@@ -71,6 +72,7 @@ function Editor() {
     onStateChange: (state) => {
       if (state === 'recording') {
         console.log('🎙️ Recording started')
+        setIsRecordingPreparing(false)
       } else {
         console.log('🛑 Recording stopped')
         setRecordingStream(null)
@@ -81,8 +83,8 @@ function Editor() {
     onTimeUpdate: setRecordingTime,
     onError: (error) => {
       console.error('🔴 Recording error:', error.message)
+      setIsRecordingPreparing(false)
       if (error.message.includes('display-surface') || error.message.includes('Permission')) {
-        // Display surface or permission error, handle gracefully
         setRecordingStream(null)
         setIsRecording(false)
       }
@@ -213,8 +215,8 @@ function Editor() {
       } else {
         console.log('🆕 Creating default tracks...')
         addTrack({ type: 'cut', name: 'Cut', muted: false, visible: true, clips: [] })
-        addTrack({ type: 'video', name: 'Video 1', muted: false, visible: true, clips: [] })
-        addTrack({ type: 'audio', name: 'Audio 1', muted: false, visible: true, clips: [] })
+        addTrack({ type: 'video', name: 'Video', muted: false, visible: true, clips: [] })
+        addTrack({ type: 'audio', name: 'Audio', muted: false, visible: true, clips: [] })
         addTrack({ type: 'overlay', name: 'Overlay 1', muted: false, visible: true, clips: [] })
         addTrack({ type: 'overlay', name: 'Overlay 2', muted: false, visible: true, clips: [] })
         addTrack({ type: 'overlay', name: 'Overlay 3', muted: false, visible: true, clips: [] })
@@ -393,8 +395,8 @@ useEffect(() => {
       properties: type === 'rect'
         ? { strokeColor: '#ff0000', strokeWidth: 0.005, fillColor: 'rgba(255,0,0,0.2)', borderRadius: 0.012 }
         : type === 'arrow'
-        ? { x1: 0, y1: 0, x2: rw, y2: rh, arrowColor: '#ffff00', arrowWidth: 0.006 }
-        : { text: 'テキスト', fontSize: 0.04, fontColor: '#ffffff' },
+        ? { x1: 0, y1: 0, x2: rw, y2: rh, arrowColor: '#dc2626', arrowWidth: 0.012 }
+        : { text: 'テキスト', fontSize: 0.04, fontColor: '#dc2626', textStrokeColor: '#ffffff', textStrokeWidth: 0.003 },
     }
     setOverlays(prev => [...prev, newOverlay])
 
@@ -551,16 +553,19 @@ useEffect(() => {
   const handleStartRecording = async () => {
     try {
       console.log('🎙️ Starting recording with audio device:', selectedAudioDeviceId)
-      
+      setIsRecordingPreparing(true)
+
       // Recorderがすべての処理を行う（画面共有と音声の取得）
       await recorder.start(selectedAudioDeviceId)
       setRecordingStream((await recorder.getStream()) || null)
+      setIsRecordingPreparing(false)
     } catch (error) {
       console.error('🔴 Recording failed:', error)
+      setIsRecordingPreparing(false)
       setRecordingStream(null)
       setIsRecording(false)
       setRecordingTime(0)
-      
+
       if (error instanceof Error && error.name === 'NotAllowedError') {
         showAlert('エラー', '画面共有が許可されていません')
       } else {
@@ -961,6 +966,14 @@ useEffect(() => {
                       onUpdate={handleOverlayUpdate}
                     />
                   )}
+                </div>
+              )
+            }
+            if (isRecordingPreparing) {
+              return (
+                <div className="text-gray-300 text-center">
+                  <Loader2 className="w-12 h-12 mx-auto mb-4 animate-spin opacity-70" />
+                  <p className="text-lg">録画準備中...</p>
                 </div>
               )
             }

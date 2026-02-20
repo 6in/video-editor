@@ -79,6 +79,19 @@ export function PropertyEditor({ overlay, onUpdate }: PropertyEditorProps) {
               value={properties.fontColor || '#ffffff'}
               onChange={(v) => updateProp({ fontColor: v })}
             />
+            <ColorInput
+              label="縁取り色"
+              value={properties.textStrokeColor || '#ffffff'}
+              onChange={(v) => updateProp({ textStrokeColor: v })}
+            />
+            <NumberInput
+              label="縁取り太さ"
+              value={properties.textStrokeWidth || 0.003}
+              onChange={(v) => updateProp({ textStrokeWidth: v })}
+              min={0}
+              max={0.02}
+              step={0.001}
+            />
           </>
         )}
         {type === 'arrow' && (

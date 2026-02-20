@@ -329,7 +329,7 @@ function renderOverlay(
     const dp2 = ratioToDisplay(x + x2, y + y2, area)
 
     const angle = Math.atan2(dp2.y - dp1.y, dp2.x - dp1.x)
-    const headLength = Math.max(25, lineWidth * 3.5)
+    const headLength = Math.max(25, lineWidth * 14)
     const headAngle = Math.PI / 7
     const indentFactor = 0.7
 
@@ -373,7 +373,7 @@ function renderOverlay(
     const fontSize = ratioToDisplaySize(properties.fontSize || 0.04, area)
     const lineHeight = fontSize * 1.2
     ctx.font = `${fontSize}px ${properties.fontFamily || 'sans-serif'}`
-    ctx.fillStyle = properties.fontColor || '#ffffff'
+    ctx.textBaseline = 'middle'
 
     const text = properties.text || 'Text'
     const lines = text.split('\n')
@@ -381,10 +381,21 @@ function renderOverlay(
 
     const startY = dp.y + (dh - totalHeight) / 2 + lineHeight / 2
 
+    if (properties.textStrokeColor && properties.textStrokeWidth) {
+      ctx.strokeStyle = properties.textStrokeColor
+      ctx.lineWidth = ratioToDisplaySize(properties.textStrokeWidth, area)
+      ctx.lineJoin = 'round'
+      lines.forEach((line: string, i: number) => {
+        const metrics = ctx.measureText(line)
+        const textX = dp.x + (dw - metrics.width) / 2
+        ctx.strokeText(line, textX, startY + i * lineHeight)
+      })
+    }
+
+    ctx.fillStyle = properties.fontColor || '#ffffff'
     lines.forEach((line: string, i: number) => {
       const metrics = ctx.measureText(line)
       const textX = dp.x + (dw - metrics.width) / 2
-      ctx.textBaseline = 'middle'
       ctx.fillText(line, textX, startY + i * lineHeight)
     })
   }

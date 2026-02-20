@@ -87,6 +87,8 @@ export interface ClipProperties {
   y?: number
   width?: number
   height?: number
+  textStrokeColor?: string
+  textStrokeWidth?: number
   strokeColor?: string
   strokeWidth?: number
   fillColor?: string
