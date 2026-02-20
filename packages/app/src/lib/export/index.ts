@@ -92,14 +92,14 @@ export async function exportVideo(
     const data = await ffmpeg.readFile('output.mp4') as Uint8Array
     const blob = new Blob([new Uint8Array(data)], { type: 'video/mp4' })
 
-    onProgress({ phase: 'complete', progress: 100, message: 'エクスポート完了！' })
+    onProgress({ phase: 'complete', progress: 100, message: 'エキスポート完了！' })
 
     return blob
   } catch (error) {
     onProgress({
       phase: 'error',
       progress: 0,
-      message: `エクスポートに失敗しました: ${error}`,
+      message: `エキスポートに失敗しました: ${error}`,
     })
     throw error
   }
@@ -181,14 +181,14 @@ export async function exportGif(
     const data = await ffmpeg.readFile('output.gif') as Uint8Array
     const blob = new Blob([new Uint8Array(data)], { type: 'image/gif' })
 
-    onProgress({ phase: 'complete', progress: 100, message: 'GIFエクスポート完了！' })
+    onProgress({ phase: 'complete', progress: 100, message: 'GIFエキスポート完了！' })
 
     return blob
   } catch (error) {
     onProgress({
       phase: 'error',
       progress: 0,
-      message: `GIFエクスポートに失敗しました: ${error}`,
+      message: `GIFエキスポートに失敗しました: ${error}`,
     })
     throw error
   }
@@ -239,7 +239,7 @@ async function renderArrowToPNG(
   ctx.lineJoin = 'round'
 
   const angle = Math.atan2(y2Px - y1Px, x2Px - x1Px)
-  const headLength = Math.max(25, lineWidth * 3.5)
+  const headLength = Math.max(25, lineWidth * 14)
   const headAngle = Math.PI / 7
   const indentFactor = 0.7
 
@@ -333,8 +333,15 @@ function buildFFmpegArgs(
       const cx = Math.round((overlay.x + overlay.width / 2) * videoWidth)
       const cy = Math.round((overlay.y + overlay.height / 2) * videoHeight)
 
+      let borderParams = ''
+      if (p.textStrokeColor && p.textStrokeWidth) {
+        const borderW = Math.max(1, Math.round(p.textStrokeWidth * videoWidth))
+        const borderColor = cssColorToFFmpeg(p.textStrokeColor)
+        borderParams = `:borderw=${borderW}:bordercolor=${borderColor}`
+      }
+
       vfFilters.push(
-        `drawtext=fontfile=font.ttf:text='${text}':fontsize=${fontSize}:fontcolor=${fontColor}:x=${cx}-text_w/2:y=${cy}-text_h/2:${enableExpr}`
+        `drawtext=fontfile=font.ttf:text='${text}':fontsize=${fontSize}:fontcolor=${fontColor}${borderParams}:x=${cx}-text_w/2:y=${cy}-text_h/2:${enableExpr}`
       )
     } else if (overlay.type === 'rect') {
       const p = overlay.properties
@@ -533,8 +540,15 @@ function buildCutArgs(
       const cx = Math.round((overlay.x + overlay.width / 2) * videoWidth)
       const cy = Math.round((overlay.y + overlay.height / 2) * videoHeight)
 
+      let borderParams = ''
+      if (p.textStrokeColor && p.textStrokeWidth) {
+        const borderW = Math.max(1, Math.round(p.textStrokeWidth * videoWidth))
+        const borderColor = cssColorToFFmpeg(p.textStrokeColor)
+        borderParams = `:borderw=${borderW}:bordercolor=${borderColor}`
+      }
+
       vfFilters.push(
-        `drawtext=fontfile=font.ttf:text='${text}':fontsize=${fontSize}:fontcolor=${fontColor}:x=${cx}-text_w/2:y=${cy}-text_h/2:${enableExpr}`
+        `drawtext=fontfile=font.ttf:text='${text}':fontsize=${fontSize}:fontcolor=${fontColor}${borderParams}:x=${cx}-text_w/2:y=${cy}-text_h/2:${enableExpr}`
       )
     } else if (overlay.type === 'rect') {
       const p = overlay.properties
