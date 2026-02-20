@@ -592,15 +592,14 @@ function buildCutArgs(
       const origStart = timing ? timing.startTime : 0
       const origEnd = timing ? timing.endTime : duration
       const adj = getAdjustedTiming(origStart, origEnd, cutRegions, duration)
-      const start = adj ? adj.start : 0
-      const end = adj ? adj.end : 0
 
       const inputIdx = i + 1
       const prevLabel = i === 0 ? 'abase' : `atmp${i - 1}`
       const isLast = i === arrowFiles.length - 1
       const nextLabel = isLast ? (isGif ? 'pre' : 'out') : `atmp${i}`
 
-      parts.push(`[${prevLabel}][${inputIdx}:v]overlay=0:0:enable='between(t,${start},${end})'[${nextLabel}]`)
+      const enableExpr = adj ? `enable='between(t,${adj.start},${adj.end})'` : 'enable=0'
+      parts.push(`[${prevLabel}][${inputIdx}:v]overlay=0:0:${enableExpr}[${nextLabel}]`)
     }
 
     if (isGif) {
