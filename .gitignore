@@ -44,3 +44,4 @@ public/fonts/*.otf
 public/fonts/*.ttf
 
 .playwright-mcp/
+work/

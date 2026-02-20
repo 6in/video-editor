@@ -66,6 +66,7 @@ export function Timeline({
   const getAllowedTrackType = (clipType: ClipData['type']): Track['type'] => {
     if (clipType === 'video') return 'video'
     if (clipType === 'audio') return 'audio'
+    if (clipType === 'cut') return 'cut'
     return 'overlay'
   }
 
@@ -360,7 +361,8 @@ export function Timeline({
                       'w-2 h-2 rounded-full mr-2',
                       track.type === 'video' && 'bg-blue-500',
                       track.type === 'audio' && 'bg-green-500',
-                      track.type === 'overlay' && 'bg-purple-500'
+                      track.type === 'overlay' && 'bg-purple-500',
+                      track.type === 'cut' && 'bg-red-500'
                     )}
                   />
                   <span className="text-sm text-gray-300 truncate">{track.name}</span>
@@ -373,6 +375,7 @@ export function Timeline({
                     const isOnDifferentTrack = isDragging && dragState.currentTrackId !== dragState.originalTrackId
                     const isTrimming = isDragging && dragState.mode !== 'move'
                     const isSelected = clip.id === selectedClipId
+                    const isCut = clip.type === 'cut'
                     const isLocked = clip.type === 'video'
 
                     return (
@@ -391,6 +394,10 @@ export function Timeline({
                           left: display.startTime * zoom,
                           width: display.duration * zoom,
                           backgroundColor: getClipColor(clip.type),
+                          ...(isCut ? {
+                            backgroundImage: 'repeating-linear-gradient(45deg, transparent, transparent 4px, rgba(0,0,0,0.25) 4px, rgba(0,0,0,0.25) 8px)',
+                            opacity: 0.85,
+                          } : {}),
                         }}
                         onMouseDown={(e) => handleClipMouseDown(e, clip, 'move')}
                         onClick={(e) => e.stopPropagation()}
@@ -406,7 +413,7 @@ export function Timeline({
                         )}
 
                         <span className="text-xs text-white px-2 truncate block leading-10 pointer-events-none">
-                          {isLocked && <span className="mr-1">&#x1f512;</span>}{clip.type}
+                          {isLocked && <span className="mr-1">&#x1f512;</span>}{isCut ? '✂ Cut' : clip.type}
                         </span>
 
                         {!isLocked && (
@@ -460,6 +467,7 @@ function getClipColor(type: string): string {
     text: '#9333ea',
     arrow: '#dc2626',
     rect: '#ca8a04',
+    cut: '#ef4444',
   }
   return colors[type] || '#6b7280'
 }

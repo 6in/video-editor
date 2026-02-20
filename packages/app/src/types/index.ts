@@ -50,7 +50,7 @@ export interface Track {
   visible: boolean
 }
 
-export type TrackType = 'video' | 'audio' | 'overlay'
+export type TrackType = 'video' | 'audio' | 'overlay' | 'cut'
 
 export interface Clip {
   id: string
@@ -64,7 +64,7 @@ export interface Clip {
   properties: ClipProperties
 }
 
-export type ClipType = 'video' | 'audio' | 'text' | 'arrow' | 'rect'
+export type ClipType = 'video' | 'audio' | 'text' | 'arrow' | 'rect' | 'cut'
 
 export interface CutRegion {
   id: string
