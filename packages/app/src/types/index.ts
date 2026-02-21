@@ -16,6 +16,13 @@ export interface MediaFileInfo {
   sizeBytes: number
 }
 
+export interface CropRegion {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
 export interface EditData {
   projectId: string
   timeline: Timeline
@@ -23,6 +30,7 @@ export interface EditData {
   videoFileName?: string
   videoDuration?: number
   overlayCoordSpace?: 'video' | 'display' | 'ratio'
+  cropRegion?: CropRegion | null
 }
 
 export interface OverlayData {
