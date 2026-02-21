@@ -102,6 +102,10 @@ export function CanvasPreview({
         // Skip cut regions during playback
         if (cutRegions.length > 0 && !isSkippingRef.current && isInCutRegion(video.currentTime, cutRegions)) {
           const skipTo = getNextNonCutTime(video.currentTime, cutRegions)
+          if (skipTo >= video.duration) {
+            onEnded?.()
+            return
+          }
           isSkippingRef.current = true
           video.currentTime = skipTo
           video.addEventListener('seeked', () => {

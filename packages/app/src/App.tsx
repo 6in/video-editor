@@ -1063,6 +1063,7 @@ useEffect(() => {
                         }}
                         onEnded={() => {
                           console.log('🏁 Video ended')
+                          setCurrentTime(0)
                           setIsPlaying(false)
                         }}
                       />
