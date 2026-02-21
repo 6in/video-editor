@@ -321,12 +321,14 @@ export function Timeline({
   return (
     <div className="flex flex-col h-full bg-gray-900 select-none">
       <div className="h-12 bg-gray-800 flex items-center justify-center gap-2 border-b border-gray-700">
-        <button
-          onClick={onPlayPause}
-          className="px-3 py-1 bg-blue-600 text-white rounded hover:bg-blue-700"
-        >
-          {isPlaying ? 'Pause' : 'Play'}
-        </button>
+        {onPlayPause && (
+          <button
+            onClick={onPlayPause}
+            className="px-3 py-1 bg-blue-600 text-white rounded hover:bg-blue-700"
+          >
+            {isPlaying ? 'Pause' : 'Play'}
+          </button>
+        )}
         <span className="text-sm text-gray-400">
           {formatTime(currentTime)} / {formatTime(duration)}
         </span>
