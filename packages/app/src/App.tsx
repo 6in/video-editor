@@ -856,13 +856,6 @@ useEffect(() => {
           <Save className="w-4 h-4" />
           {isSaving ? '保存中...' : '保存'}
         </button>
-        <button
-          className="flex items-center gap-2 px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded text-sm"
-        >
-          <Video className="w-4 h-4" />
-          動画追加
-        </button>
-        
         {!videoId && (
           <>
             {/* Audio Device Selection */}
