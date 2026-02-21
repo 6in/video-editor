@@ -351,23 +351,22 @@ export function Timeline({
         )}
       </div>
 
-      <div className="flex h-6 bg-gray-800 border-b border-gray-700">
-        <div className="w-32 flex-shrink-0 border-r border-gray-700" />
-        <div
-          className="flex-1 overflow-hidden cursor-pointer"
-          onClick={(e) => {
-            const rect = e.currentTarget.getBoundingClientRect()
-            const x = e.clientX - rect.left + scrollLeft
-            const time = Math.max(0, Math.min(duration, x / zoom))
-            onTimeChange?.(time)
-          }}
-        >
-          <TimeRuler duration={duration} zoom={zoom} scrollLeft={scrollLeft} />
-        </div>
-      </div>
-
-      <div className="flex-1 overflow-auto relative" ref={containerRef} onScroll={handleScroll} onWheel={handleWheel}>
-        <div style={{ width: Math.max(duration * zoom, 800), minWidth: '100%' }}>
+      <div className="flex-1 overflow-auto" ref={containerRef} onScroll={handleScroll} onWheel={handleWheel}>
+        <div className="relative" style={{ width: Math.max(duration * zoom + 128, 800), minWidth: '100%' }}>
+          <div className="flex h-6 border-b border-gray-700 sticky top-0 z-20 bg-gray-800">
+            <div className="w-32 flex-shrink-0 border-r border-gray-700 sticky left-0 z-30 bg-gray-800" />
+            <div
+              className="flex-1 cursor-pointer"
+              onClick={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect()
+                const x = e.clientX - rect.left
+                const time = Math.max(0, Math.min(duration, x / zoom))
+                onTimeChange?.(time)
+              }}
+            >
+              <TimeRuler duration={duration} zoom={zoom} />
+            </div>
+          </div>
           {tracks.map((track) => {
             const isDropTarget = dragState && 
               dragState.currentTrackId === track.id && 
@@ -385,7 +384,7 @@ export function Timeline({
                   if (el) trackRefs.current.set(track.id, el)
                 }}
               >
-                <div className="w-32 flex-shrink-0 bg-gray-800 border-r border-gray-700 flex items-center px-2">
+                <div className="w-32 flex-shrink-0 bg-gray-800 border-r border-gray-700 flex items-center px-2 sticky left-0 z-30">
                   <div
                     className={clsx(
                       'w-2 h-2 rounded-full mr-2',
@@ -470,28 +469,28 @@ export function Timeline({
               </div>
             )
           })}
-        </div>
 
-        {/* Snap line */}
-        {snapLine !== null && (
-          <div
-            className="absolute top-0 bottom-0 w-0.5 bg-green-400 pointer-events-none z-20"
-            style={{ left: 128 + snapLine * zoom - scrollLeft }}
-          />
-        )}
+          {/* Snap line */}
+          {snapLine !== null && (
+            <div
+              className="absolute top-0 bottom-0 w-0.5 bg-green-400 pointer-events-none z-20"
+              style={{ left: 128 + snapLine * zoom }}
+            />
+          )}
 
-        {/* Playhead */}
-        <div
-          className="absolute top-0 bottom-0 w-0.5 bg-red-500 pointer-events-none z-20"
-          style={{ left: 128 + currentTime * zoom - scrollLeft }}
-        >
+          {/* Playhead */}
           <div
-            className={clsx(
-              'absolute -top-1 -left-[5px] w-3 h-3 bg-red-500 rounded-sm pointer-events-auto',
-              isDraggingPlayhead ? 'cursor-grabbing' : 'cursor-grab'
-            )}
-            onMouseDown={handlePlayheadMouseDown}
-          />
+            className="absolute top-0 bottom-0 w-0.5 bg-red-500 pointer-events-none z-20"
+            style={{ left: 128 + currentTime * zoom }}
+          >
+            <div
+              className={clsx(
+                'absolute -top-1 -left-[5px] w-3 h-3 bg-red-500 rounded-sm pointer-events-auto',
+                isDraggingPlayhead ? 'cursor-grabbing' : 'cursor-grab'
+              )}
+              onMouseDown={handlePlayheadMouseDown}
+            />
+          </div>
         </div>
       </div>
     </div>

@@ -8,22 +8,16 @@ export interface TimeRulerProps {
   className?: string
 }
 
-export function TimeRuler({ duration, zoom, scrollLeft = 0, className }: TimeRulerProps) {
+export function TimeRuler({ duration, zoom, className }: TimeRulerProps) {
   const ticks = useMemo(() => {
     const pixelsPerSecond = zoom
-    const visibleWidth = 1000
 
     const majorInterval = getMajorInterval(zoom)
     const minorInterval = majorInterval / 5
 
-    const startTime = Math.max(0, scrollLeft / pixelsPerSecond)
-    const endTime = Math.min(duration, (scrollLeft + visibleWidth) / pixelsPerSecond)
-
     const result: Array<{ time: number; isMajor: boolean; left: number }> = []
 
-    const startTick = Math.floor(startTime / minorInterval) * minorInterval
-
-    for (let time = startTick; time <= endTime; time += minorInterval) {
+    for (let time = 0; time <= duration; time += minorInterval) {
       const isMajor = Math.abs(time % majorInterval) < 0.001
       result.push({
         time,
@@ -33,13 +27,13 @@ export function TimeRuler({ duration, zoom, scrollLeft = 0, className }: TimeRul
     }
 
     return result
-  }, [duration, zoom, scrollLeft])
+  }, [duration, zoom])
 
   return (
-    <div className={clsx('h-6 bg-gray-800 relative overflow-hidden', className)}>
+    <div className={clsx('h-6 bg-gray-800 relative', className)}>
       <div
         className="absolute top-0 left-0 h-full"
-        style={{ width: duration * zoom, transform: `translateX(-${scrollLeft}px)` }}
+        style={{ width: duration * zoom }}
       >
         {ticks.map((tick, index) => (
           <div
