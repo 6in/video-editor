@@ -935,22 +935,6 @@ useEffect(() => {
           <Save className="w-4 h-4" />
           {isSaving ? '保存中...' : '保存'}
         </button>
-        <button
-          onClick={commandUndo}
-          disabled={!canUndo}
-          className="flex items-center gap-1 px-2 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded text-sm disabled:opacity-30 disabled:cursor-not-allowed"
-          title="元に戻す (⌘Z)"
-        >
-          <Undo2 className="w-4 h-4" />
-        </button>
-        <button
-          onClick={commandRedo}
-          disabled={!canRedo}
-          className="flex items-center gap-1 px-2 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded text-sm disabled:opacity-30 disabled:cursor-not-allowed"
-          title="やり直す (⌘⇧Z)"
-        >
-          <Redo2 className="w-4 h-4" />
-        </button>
         {!videoId && (
           <>
             {/* Audio Device Selection */}
@@ -1132,6 +1116,23 @@ useEffect(() => {
         </div>
 
         <div className="h-14 bg-gray-800 border-y border-gray-700 flex items-center px-4 gap-2 flex-shrink-0">
+          <button
+            onClick={commandUndo}
+            disabled={!canUndo}
+            className="flex items-center gap-1 px-2 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded text-sm disabled:opacity-30 disabled:cursor-not-allowed"
+            title="元に戻す (⌘Z)"
+          >
+            <Undo2 className="w-4 h-4" />
+          </button>
+          <button
+            onClick={commandRedo}
+            disabled={!canRedo}
+            className="flex items-center gap-1 px-2 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded text-sm disabled:opacity-30 disabled:cursor-not-allowed"
+            title="やり直す (⌘⇧Z)"
+          >
+            <Redo2 className="w-4 h-4" />
+          </button>
+          <div className="w-px h-6 bg-gray-600 mx-2" />
           <button
             onClick={() => addOverlay('text')}
             className="px-3 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded text-sm"
