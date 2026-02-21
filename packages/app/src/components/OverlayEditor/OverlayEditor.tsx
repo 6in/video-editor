@@ -329,7 +329,7 @@ function renderOverlay(
     const dp2 = ratioToDisplay(x + x2, y + y2, area)
 
     const angle = Math.atan2(dp2.y - dp1.y, dp2.x - dp1.x)
-    const headLength = Math.max(25, lineWidth * 14)
+    const headLength = Math.max(25, lineWidth * 7)
     const headAngle = Math.PI / 7
     const indentFactor = 0.7
 

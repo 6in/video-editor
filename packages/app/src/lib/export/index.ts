@@ -239,7 +239,7 @@ async function renderArrowToPNG(
   ctx.lineJoin = 'round'
 
   const angle = Math.atan2(y2Px - y1Px, x2Px - x1Px)
-  const headLength = Math.max(25, lineWidth * 14)
+  const headLength = Math.max(25, lineWidth * 7)
   const headAngle = Math.PI / 7
   const indentFactor = 0.7
 

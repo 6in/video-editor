@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react'
-import { Loader2, Film, Image, Download } from 'lucide-react'
+import { Loader2, Film, Image } from 'lucide-react'
 import { loadFFmpeg } from '@/lib/ffmpeg'
 import { exportVideo, exportGif, type ExportProgress, type OverlayTiming } from '@/lib/export'
 import type { Overlay } from '@/components/OverlayEditor/types'
@@ -90,6 +90,7 @@ export function ExportButton({
       exportedBlobRef.current = blob
       exportedFileNameRef.current = `export-${Date.now()}.${ext}`
       triggerDownload(blob, exportedFileNameRef.current)
+      resetProgress()
 
       onExportComplete?.(blob, type)
     } catch (error) {
@@ -100,13 +101,6 @@ export function ExportButton({
         message: `エキスポートに失敗しました: ${error}`,
       })
     }
-  }
-
-  const handleDownload = () => {
-    const blob = exportedBlobRef.current
-    const fileName = exportedFileNameRef.current
-    if (!blob || !fileName) return
-    triggerDownload(blob, fileName)
   }
 
   const resetProgress = () => {
@@ -171,15 +165,12 @@ export function ExportButton({
           <div
             className={`
               w-96 text-sm px-6 py-5 rounded-xl bg-gray-800 border border-gray-600 shadow-2xl
-              ${progress.phase === 'error' ? 'border-red-500/50' :
-                progress.phase === 'complete' ? 'border-green-500/50' : ''}
+              ${progress.phase === 'error' ? 'border-red-500/50' : ''}
             `}
           >
             <div className="flex items-center justify-between mb-3">
               <span className={`text-base font-medium ${
-                progress.phase === 'error' ? 'text-red-300' :
-                progress.phase === 'complete' ? 'text-green-300' :
-                'text-gray-200'
+                progress.phase === 'error' ? 'text-red-300' : 'text-gray-200'
               }`}>{progress.message}</span>
               {progress.phase !== 'error' && (
                 <span className="font-mono text-gray-400">{progress.progress}%</span>
@@ -194,24 +185,6 @@ export function ExportButton({
                   }`}
                   style={{ width: `${progress.progress}%` }}
                 />
-              </div>
-            )}
-
-            {progress.phase === 'complete' && (
-              <div className="mt-4 flex gap-3 justify-center">
-                <button
-                  onClick={handleDownload}
-                  className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded font-medium text-sm"
-                >
-                  <Download className="w-4 h-4" />
-                  ダウンロード
-                </button>
-                <button
-                  onClick={resetProgress}
-                  className="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded text-sm"
-                >
-                  閉じる
-                </button>
               </div>
             )}
 
