@@ -395,8 +395,8 @@ useEffect(() => {
       properties: type === 'rect'
         ? { strokeColor: '#ff0000', strokeWidth: 0.005, fillColor: 'rgba(255,0,0,0.2)', borderRadius: 0.012 }
         : type === 'arrow'
-        ? { x1: 0, y1: 0, x2: rw, y2: rh, arrowColor: '#dc2626', arrowWidth: 0.012 }
-        : { text: 'テキスト', fontSize: 0.04, fontColor: '#dc2626', textStrokeColor: '#ffffff', textStrokeWidth: 0.003 },
+        ? { x1: 0, y1: 0, x2: rw, y2: rh, arrowColor: '#dc2626', arrowWidth: 0.012, arrowStrokeColor: '#ffffff', arrowStrokeWidth: 0.009 }
+        : { text: 'テキスト', fontSize: 0.04, fontColor: '#dc2626', textStrokeColor: '#ffffff', textStrokeWidth: 0.009 },
     }
     setOverlays(prev => [...prev, newOverlay])
 

@@ -252,6 +252,34 @@ async function renderArrowToPNG(
   const indentX = tipX - (headLength * indentFactor) * Math.cos(angle)
   const indentY = tipY - (headLength * indentFactor) * Math.sin(angle)
 
+  // Stroke outline (drawn first, behind the fill)
+  if (p.arrowStrokeColor && p.arrowStrokeWidth) {
+    const strokePx = Math.max(1, Math.round(p.arrowStrokeWidth * videoWidth))
+    ctx.strokeStyle = p.arrowStrokeColor
+    ctx.fillStyle = p.arrowStrokeColor
+    ctx.lineWidth = lineWidth + strokePx * 2
+
+    ctx.beginPath()
+    ctx.moveTo(x1Px, y1Px)
+    ctx.lineTo(indentX, indentY)
+    ctx.stroke()
+
+    ctx.beginPath()
+    ctx.moveTo(tipX, tipY)
+    ctx.lineTo(wing1X, wing1Y)
+    ctx.lineTo(indentX, indentY)
+    ctx.lineTo(wing2X, wing2Y)
+    ctx.closePath()
+    ctx.fill()
+    ctx.lineWidth = strokePx * 2
+    ctx.stroke()
+  }
+
+  // Main color layer
+  ctx.strokeStyle = color
+  ctx.fillStyle = color
+  ctx.lineWidth = lineWidth
+
   // Shaft
   ctx.beginPath()
   ctx.moveTo(x1Px, y1Px)

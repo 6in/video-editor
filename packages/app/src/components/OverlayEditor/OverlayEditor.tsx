@@ -349,6 +349,36 @@ function renderOverlay(
     ctx.shadowOffsetX = 2
     ctx.shadowOffsetY = 2
 
+    // Stroke outline (drawn first, behind the fill)
+    const strokeColor = properties.arrowStrokeColor
+    const strokeWidth = properties.arrowStrokeWidth
+    if (strokeColor && strokeWidth) {
+      const strokePx = ratioToDisplaySize(strokeWidth, area)
+      ctx.strokeStyle = strokeColor
+      ctx.fillStyle = strokeColor
+      ctx.lineWidth = lineWidth + strokePx * 2
+
+      ctx.beginPath()
+      ctx.moveTo(dp1.x, dp1.y)
+      ctx.lineTo(indentX, indentY)
+      ctx.stroke()
+
+      ctx.beginPath()
+      ctx.moveTo(tipX, tipY)
+      ctx.lineTo(wing1X, wing1Y)
+      ctx.lineTo(indentX, indentY)
+      ctx.lineTo(wing2X, wing2Y)
+      ctx.closePath()
+      ctx.fill()
+      ctx.lineWidth = strokePx * 2
+      ctx.stroke()
+    }
+
+    // Main color layer
+    ctx.strokeStyle = color
+    ctx.fillStyle = color
+    ctx.lineWidth = lineWidth
+
     // Shaft (from start to indent point)
     ctx.beginPath()
     ctx.moveTo(dp1.x, dp1.y)

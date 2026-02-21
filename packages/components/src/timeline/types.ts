@@ -31,6 +31,8 @@ export interface ClipData {
     y2?: number
     arrowColor?: string
     arrowWidth?: number
+    arrowStrokeColor?: string
+    arrowStrokeWidth?: number
     x?: number
     y?: number
     width?: number
