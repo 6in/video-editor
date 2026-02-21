@@ -1,5 +1,6 @@
 import { clsx } from 'clsx'
 import { useRef, useState, useEffect, useCallback } from 'react'
+import { ZoomIn, ZoomOut } from 'lucide-react'
 import { TimeRuler } from './TimeRuler'
 import { WaveformCanvas } from './WaveformCanvas'
 import type { Track, ClipData } from './types'
@@ -320,7 +321,7 @@ export function Timeline({
 
   return (
     <div className="flex flex-col h-full bg-gray-900 select-none">
-      <div className="h-12 bg-gray-800 flex items-center justify-center gap-2 border-b border-gray-700">
+      <div className="h-12 bg-gray-800 flex items-center border-b border-gray-700 px-4">
         {onPlayPause && (
           <button
             onClick={onPlayPause}
@@ -329,9 +330,25 @@ export function Timeline({
             {isPlaying ? 'Pause' : 'Play'}
           </button>
         )}
-        <span className="text-sm text-gray-400">
+        <span className="text-sm text-gray-400 mx-auto">
           {formatTime(currentTime)} / {formatTime(duration)}
         </span>
+        {onZoomChange && (
+          <div className="flex items-center gap-1.5">
+            <ZoomOut className="w-3.5 h-3.5 text-gray-400" />
+            <input
+              type="range"
+              min={10}
+              max={200}
+              step={5}
+              value={zoom}
+              onChange={(e) => onZoomChange(Number(e.target.value))}
+              className="w-24 h-1 accent-blue-500 cursor-pointer"
+            />
+            <ZoomIn className="w-3.5 h-3.5 text-gray-400" />
+            <span className="text-xs text-gray-400 w-8 text-right">{zoom}%</span>
+          </div>
+        )}
       </div>
 
       <div className="flex h-6 bg-gray-800 border-b border-gray-700">

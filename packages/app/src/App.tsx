@@ -22,7 +22,7 @@ import type { Track, ClipData } from '@movie-editor/components'
 import {
   ArrowLeft, Save, Video, Circle, Trash2, Scissors,
   Play, Pause, ChevronsLeft, ChevronsRight, GripHorizontal, Mic,
-  ZoomIn, ZoomOut, Loader2, Undo2, Redo2,
+  Loader2, Undo2, Redo2,
 } from 'lucide-react'
 import type { CutRegion } from './lib/cut-regions'
 import { extractWaveformPeaks } from './lib/audio-waveform'
@@ -79,6 +79,8 @@ function Editor() {
   const commandClear = useCommandStore(s => s.clear)
   const canUndo = useCommandStore(s => s.canUndo)
   const canRedo = useCommandStore(s => s.canRedo)
+  const historyLength = useCommandStore(s => s.historyLength)
+  const currentIndex = useCommandStore(s => s.currentIndex)
   const [recordingTime, setRecordingTime] = useState(0)
   const [recorder] = useState(() => new Recorder({
     onStateChange: (state) => {
@@ -102,6 +104,9 @@ function Editor() {
       }
     },
   }))
+
+  const autoSaveReady = useRef(false)
+  const autoSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const [previewContainerEl, setPreviewContainerEl] = useState<HTMLDivElement | null>(null)
   const [containerSize, setContainerSize] = useState({ width: 640, height: 360 })
@@ -382,6 +387,49 @@ useEffect(() => {
       }
     })
   }, [currentProject])
+
+  // Enable auto-save once initial load settles
+  useEffect(() => {
+    if (isLoading || !videoId) {
+      autoSaveReady.current = false
+      return
+    }
+    // Wait for timeline population (clips are added via setTimeout in loadProjectData)
+    const id = setTimeout(() => { autoSaveReady.current = true }, 500)
+    return () => clearTimeout(id)
+  }, [isLoading, videoId])
+
+  // Auto-save when command history changes (execute/record/undo/redo)
+  useEffect(() => {
+    if (!autoSaveReady.current || !currentProject || !videoId) return
+
+    if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current)
+    autoSaveTimer.current = setTimeout(async () => {
+      try {
+        const currentTimeline = getTracks()
+        const overlayData: OverlayData[] = overlays.map(o => ({
+          id: o.id,
+          type: o.type as 'rect' | 'arrow' | 'text',
+          x: o.x, y: o.y, width: o.width, height: o.height,
+          properties: o.properties,
+        }))
+        await saveEditData(currentProject.id, {
+          projectId: currentProject.id,
+          timeline: { totalDuration: timeline.totalDuration, tracks: currentTimeline, fps: timeline.fps },
+          overlays: overlayData,
+          videoDuration: recording?.duration,
+          overlayCoordSpace: 'ratio' as const,
+        })
+        console.log('💾 Auto-saved')
+      } catch (err) {
+        console.error('❌ Auto-save failed:', err)
+      }
+    }, 2000)
+
+    return () => {
+      if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current)
+    }
+  }, [historyLength, currentIndex, currentProject, videoId])
 
   const handleOverlayUpdate = (id: string, updates: Partial<Overlay>) => {
     setOverlays(prev => prev.map(o => o.id === id ? { ...o, ...updates } : o))
@@ -1128,20 +1176,6 @@ useEffect(() => {
             <span className="text-white text-sm ml-4 font-mono">
               {formatTime(currentTime)}
             </span>
-            <div className="ml-auto flex items-center gap-1.5 px-3">
-              <ZoomOut className="w-3.5 h-3.5 text-gray-400" />
-              <input
-                type="range"
-                min={10}
-                max={200}
-                step={5}
-                value={zoom}
-                onChange={(e) => setZoom(Number(e.target.value))}
-                className="w-24 h-1 accent-blue-500 cursor-pointer"
-              />
-              <ZoomIn className="w-3.5 h-3.5 text-gray-400" />
-              <span className="text-xs text-gray-400 w-8 text-right">{zoom}%</span>
-            </div>
           </div>
         </div>
 

@@ -72,7 +72,7 @@ class App {
     backBtn.onclick = () => this.closeProject();
 
     const title = createElement('div', 'text-lg font-semibold text-blue-400 mr-auto', header);
-    title.textContent = 'Movie Editor';
+    title.textContent = '動画編集さん';
 
     // Header Actions
     const importBtn = createElement('button', 'px-3 py-1.5 bg-editor-elevated hover:bg-gray-700 text-gray-300 rounded text-sm transition-colors', header);

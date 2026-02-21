@@ -76,7 +76,7 @@ export function ProjectList() {
       <div className="max-w-4xl mx-auto">
         {/* Header */}
         <div className="flex items-center justify-between mb-8">
-          <h1 className="text-3xl font-bold text-white">Movie Editor</h1>
+          <h1 className="text-3xl font-bold text-white">動画編集さん</h1>
           {!showCreateForm && (
             <button
               onClick={() => setShowCreateForm(true)}
