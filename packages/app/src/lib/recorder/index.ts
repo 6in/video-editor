@@ -60,12 +60,12 @@ export class Recorder {
     return this.stream
   }
 
-  async start(audioDeviceId?: string): Promise<void> {
+  async start(audioDeviceId?: string | null): Promise<void> {
     if (this.state !== 'idle') {
       throw new Error('Recorder is not idle')
     }
 
-    const deviceId = audioDeviceId || this.options.audioDeviceId
+    const deviceId = audioDeviceId === null ? null : (audioDeviceId || this.options.audioDeviceId || null)
 
     try {
       this.stream = await navigator.mediaDevices.getDisplayMedia({
@@ -83,14 +83,16 @@ export class Recorder {
 
       const tracks = [...this.stream.getTracks()]
 
-      try {
-        this.audioStream = await navigator.mediaDevices.getUserMedia({
-          audio: deviceId ? { deviceId: { exact: deviceId } } : true,
-          video: false,
-        })
-        tracks.push(...this.audioStream.getTracks())
-      } catch {
-        // Mic access denied, continue without audio
+      if (deviceId !== null) {
+        try {
+          this.audioStream = await navigator.mediaDevices.getUserMedia({
+            audio: deviceId ? { deviceId: { exact: deviceId } } : true,
+            video: false,
+          })
+          tracks.push(...this.audioStream.getTracks())
+        } catch {
+          // Mic access denied, continue without audio
+        }
       }
 
       const combinedStream = new MediaStream(tracks)

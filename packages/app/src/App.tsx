@@ -340,12 +340,8 @@ useEffect(() => {
     Recorder.getAudioDevices().then(devices => {
       console.log('🎤 Available audio devices:', devices.length)
       setAudioDevices(devices)
-      if (devices.length > 0 && !selectedAudioDeviceId) {
-        console.log('🎤 Selecting first audio device:', devices[0].label)
-        setSelectedAudioDeviceId(devices[0].deviceId)
-      }
     })
-  }, [selectedAudioDeviceId])
+  }, [])
 
   useEffect(() => {
     console.log('🏗️ Editor component mounted, loading project data...')
@@ -556,7 +552,7 @@ useEffect(() => {
       setIsRecordingPreparing(true)
 
       // Recorderがすべての処理を行う（画面共有と音声の取得）
-      await recorder.start(selectedAudioDeviceId)
+      await recorder.start(selectedAudioDeviceId || null)
       setRecordingStream((await recorder.getStream()) || null)
       setIsRecordingPreparing(false)
     } catch (error) {
@@ -868,22 +864,21 @@ useEffect(() => {
         </button>
         
         {/* Audio Device Selection */}
-        {audioDevices.length > 0 && (
-          <div className="flex items-center gap-2">
-            <Mic className="w-4 h-4 text-gray-400" />
-            <select
-              value={selectedAudioDeviceId}
-              onChange={(e) => setSelectedAudioDeviceId(e.target.value)}
-              className="bg-gray-700 text-gray-300 text-sm px-2 py-1 rounded border border-gray-600 focus:border-blue-500 outline-none"
-            >
-              {audioDevices.map((device) => (
-                <option key={device.deviceId} value={device.deviceId}>
-                  {device.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
+        <div className="flex items-center gap-2">
+          <Mic className="w-4 h-4 text-gray-400" />
+          <select
+            value={selectedAudioDeviceId}
+            onChange={(e) => setSelectedAudioDeviceId(e.target.value)}
+            className="bg-gray-700 text-gray-300 text-sm px-2 py-1 rounded border border-gray-600 focus:border-blue-500 outline-none"
+          >
+            <option value="">音声なし</option>
+            {audioDevices.map((device) => (
+              <option key={device.deviceId} value={device.deviceId}>
+                {device.label}
+              </option>
+            ))}
+          </select>
+        </div>
         
         {/* Recording Button */}
         {isRecording ? (
