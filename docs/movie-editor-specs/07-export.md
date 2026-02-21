@@ -1,14 +1,14 @@
 # 7. エクスポート
 
 録画した映像にオーバーレイやカットを適用し、MP4またはGIFとして出力する機能。
-FFmpeg.wasmをブラウザ上で実行することでサーバーレスなエクスポートを実現。
+映像エンコードエンジンをブラウザ上で実行することでサーバーレスなエクスポートを実現する。
 
 ## 7.1 概要
 
 ```
-入力: WebM録画 + オーバーレイ + カット領域
+入力: 録画映像 + オーバーレイ + カット領域
             ↓
-     FFmpeg.wasm 処理
+     映像エンコード処理
             ↓
 出力: MP4（H.264 + AAC） / GIF（パレット最適化）
 ```
@@ -17,65 +17,58 @@ FFmpeg.wasmをブラウザ上で実行することでサーバーレスなエク
 
 | フォーマット | コーデック | 用途 |
 |-------------|----------|------|
-| MP4 | H.264 (libx264) + AAC | 高品質な映像配布 |
+| MP4 | H.264 + AAC | 高品質な映像配布 |
 | GIF | パレット最適化 | 軽量なプレビュー共有 |
 
-## 7.2 FFmpeg.wasmの初期化
+## 7.2 映像エンコードエンジンの初期化
 
 ### シングルトンパターン
 
-```typescript
-let ffmpegInstance: FFmpeg | null = null
+映像エンコードエンジン（FFmpeg等のWASM版）はシングルトンとして管理する。
 
-async function loadFFmpeg(): Promise<FFmpeg> {
-  if (ffmpegInstance) return ffmpegInstance  // キャッシュ済み
-
-  const baseURL = `${import.meta.env.BASE_URL}ffmpeg`
-  const coreURL = await toBlobURL(`${baseURL}/ffmpeg-core.js`, 'text/javascript')
-  const wasmURL = await toBlobURL(`${baseURL}/ffmpeg-core.wasm`, 'application/wasm')
-
-  await ffmpeg.load({ coreURL, wasmURL })
-  ffmpegInstance = ffmpeg
-  return ffmpeg
-}
+```
+初期化フロー:
+1. エンジンが未ロードの場合のみ初期化
+2. WASMバイナリとJSコアをロード
+3. CORS対応のため、アセットをBlob URLに変換して読み込み
+4. ロード完了後はインスタンスをキャッシュして再利用
 ```
 
-- `toBlobURL()` でCORS対応（Worker内での読み込み）
 - 初回ロード後はインスタンスを再利用
-- アセットは `/public/ffmpeg/` から提供
-
-**ソース**: `packages/app/src/lib/ffmpeg/index.ts`
+- エンコードエンジンのアセット（JS + WASM）はアプリケーションの静的ファイルとして配信
 
 ## 7.3 MP4エクスポートパイプライン
 
 ### 処理フロー
 
 ```
-1. FFmpegの仮想ファイルシステム（VFS）にファイルを書き込み
+1. エンコードエンジンの仮想ファイルシステム（VFS）にファイルを書き込み
    ├─ input.webm    ← 録画Blob
-   ├─ font.ttf      ← NotoSansJP-Regular.otf（テキストオーバーレイ時）
+   ├─ font.ttf      ← 日本語対応フォント（テキストオーバーレイ時）
    └─ arrow0.png... ← 矢印オーバーレイのレンダリング結果
 
 2. フィルターチェーンの構築
-   ├─ カット領域なし → buildFFmpegArgs()
-   └─ カット領域あり → buildCutArgs()
+   ├─ カット領域なし → 通常フィルター構築
+   └─ カット領域あり → カット対応フィルター構築
 
-3. FFmpeg実行
-   ffmpeg -i input.webm [filters] -c:v libx264 -preset ultrafast -c:a aac output.mp4
+3. エンコード実行
+   入力 → [フィルター適用] → H.264映像 + AAC音声 → MP4出力
 
 4. 出力ファイルの読み取り → Blobとして返却
 ```
 
 ### エンコード設定
 
-| パラメータ | 値 |
-|-----------|-----|
-| 映像コーデック | libx264 |
-| プリセット | ultrafast |
-| 音声コーデック | aac |
+| パラメータ | 推奨値 |
+|-----------|-------|
+| 映像コーデック | H.264 |
+| エンコード速度 | 最速プリセット |
+| 音声コーデック | AAC |
 | 出力形式 | MP4 |
 
 ## 7.4 フィルターチェーン
+
+映像エンコードエンジンのフィルター機能を使い、オーバーレイを映像に焼き込む。以下はFFmpegフィルター構文で記述する（業界標準）。
 
 ### テキストオーバーレイ
 
@@ -113,15 +106,15 @@ drawbox=x=<px>:y=<py>:w=<px>:h=<px>
 
 ### 矢印オーバーレイ
 
-矢印はFFmpegの描画フィルターでは表現が難しいため、**Canvas APIでPNGにレンダリング**してからoverlayフィルターで合成する。
+矢印はエンコードエンジンの描画フィルターでは表現が難しいため、**Canvas等で事前にPNGにレンダリング**してからoverlayフィルターで合成する。
 
 ```
-1. Canvas APIで矢印をPNGに描画
+1. 矢印をPNG画像に描画
    ├─ ビデオ解像度と同サイズのキャンバス
    ├─ 始点→終点の線 + 矢印ヘッド（三角形）
    └─ オプション: 縁取り（太い線を先に描画）
 
-2. PNG → FFmpeg VFSに書き込み（arrow0.png, arrow1.png, ...）
+2. PNG → エンコードエンジンのVFSに書き込み（arrow0.png, arrow1.png, ...）
 
 3. overlayフィルターで合成
    [base][1:v]overlay=0:0:enable='between(t,<start>,<end>)'
@@ -131,12 +124,12 @@ drawbox=x=<px>:y=<py>:w=<px>:h=<px>
 
 | 条件 | フィルター方式 |
 |------|-------------|
-| 矢印なし | `-vf` （シンプルフィルター） |
-| 矢印あり | `-filter_complex` （入力ストリームの合成が必要） |
+| 矢印なし | シンプルフィルター（`-vf`） |
+| 矢印あり | 複合フィルター（`-filter_complex`、入力ストリームの合成が必要） |
 
 ## 7.5 カット領域の処理
 
-カット領域がある場合、映像のトリミング→結合→オーバーレイ適用を単一の `filter_complex` で処理する。
+カット領域がある場合、映像のトリミング→結合→オーバーレイ適用を単一の複合フィルターで処理する。
 
 ### 処理フロー
 
@@ -169,12 +162,12 @@ drawbox=x=<px>:y=<py>:w=<px>:h=<px>
 
 カットによって映像の時間軸が変わるため、オーバーレイの表示時間を再計算する。
 
-```typescript
-getAdjustedTiming(origStart, origEnd, cutRegions, duration)
-// → { start: adjustedStart, end: adjustedEnd } | null
+```
+adjustTiming(originalStart, originalEnd, cutRegions, duration)
+→ { start: adjustedStart, end: adjustedEnd } or null
 ```
 
-- カット領域内に完全に含まれるオーバーレイ → `null`（スキップ）
+- カット領域内に完全に含まれるオーバーレイ → null（スキップ）
 - カット領域をまたぐオーバーレイ → 表示範囲をトリミング＋時間オフセット調整
 
 ## 7.6 GIFエクスポート
@@ -190,9 +183,9 @@ fps=<fps>,split[s0][s1];
 [s1][p]paletteuse=dither=bayer:bayer_scale=5
 ```
 
-| パラメータ | 値 | 説明 |
-|-----------|-----|------|
-| fps | 10 | フレームレート（デフォルト） |
+| パラメータ | 推奨値 | 説明 |
+|-----------|-------|------|
+| fps | 10 | フレームレート |
 | stats_mode | diff | フレーム間差分でパレット最適化 |
 | dither | bayer | ベイヤーディザリング |
 | bayer_scale | 5 | ディザ強度 |
@@ -207,50 +200,38 @@ GIF用フィルターはMP4フィルターの出力にパレット処理を追�
 
 ## 7.7 色変換
 
-CSSカラー値をFFmpegのカラーフォーマットに変換する。
+CSSカラー値をエンコードエンジンのカラーフォーマットに変換する。
 
 ### 対応フォーマット
 
-| CSS入力 | FFmpeg出力 |
-|---------|-----------|
+| CSS入力 | エンコードエンジン出力 |
+|---------|-------------------|
 | `#ffffff` | `0xffffff` |
 | `#ff0000ff` | `0xff0000ff` |
 | `rgb(255, 0, 0)` | `0xff0000ff` |
 | `rgba(255, 0, 0, 0.5)` | `0xff000080` |
 
-```typescript
-function cssColorToFFmpeg(color: string): string
-```
-
 ## 7.8 フォント
 
-### 使用フォント
+### フォント要件
 
-| フォント | ファイル | 用途 |
-|---------|---------|------|
-| Noto Sans JP Regular | `NotoSansJP-Regular.otf` | テキストオーバーレイ（日本語対応） |
-
-- テキストオーバーレイが存在する場合のみロード
-- `import.meta.env.BASE_URL` を使用してパス解決
+| 要件 | 説明 |
+|------|------|
+| 日本語対応 | 日本語テキストを正しく描画できるフォント（例: Noto Sans JP等） |
+| フォーマット | TrueType (.ttf) または OpenType (.otf) |
+| ロードタイミング | テキストオーバーレイが存在する場合のみロード |
+| 配信方法 | アプリケーションの静的ファイルとして配信 |
 
 ## 7.9 進捗表示
 
-### ExportButtonコンポーネント
+### エクスポート進捗UI
 
 エクスポートの進捗をUIに反映する。
 
 | フェーズ | 進捗範囲 | 説明 |
 |---------|---------|------|
-| 初期化 | 0-20% | FFmpegロード、ファイル書き込み |
-| エンコード | 20-95% | FFmpegの`progress`イベントをマッピング |
+| 初期化 | 0-20% | エンコードエンジンロード、ファイル書き込み |
+| エンコード | 20-95% | エンコードエンジンの進捗イベントをマッピング |
 | 完了 | 95-100% | 出力ファイル読み取り、ダウンロード |
 
-```typescript
-ffmpeg.on('progress', ({ progress }) => {
-  onProgress?.(20 + progress * 75)  // 20-95%にマッピング
-})
-```
-
-**ソース**:
-- `packages/app/src/lib/export/index.ts`
-- `packages/app/src/components/ExportButton.tsx`
+エンコードエンジンの進捗値（0〜1）を上記のフェーズ範囲にマッピングしてUI表示する。

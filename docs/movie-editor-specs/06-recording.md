@@ -1,6 +1,6 @@
 # 6. 画面録画
 
-画面共有APIを利用した画面録画機能。録画データはWebMフォーマットでOPFSに保存される。
+画面共有APIを利用した画面録画機能。録画データはWebM等のフォーマットでブラウザ内ストレージに保存される。
 
 ## 6.1 録画フロー
 
@@ -22,15 +22,15 @@
    └─ 「録画停止」ボタン
 
 5. 録画完了
-   ├─ WebM Blobを生成
-   ├─ VideoManagerに読み込み
+   ├─ 録画Blobを生成
+   ├─ 映像要素として読み込み
    ├─ タイムラインに自動配置（Video + Audioクリップ）
-   └─ OPFSに保存
+   └─ ブラウザ内ストレージに保存
 ```
 
-## 6.2 Recorderクラス
+## 6.2 録画マネージャ
 
-画面録画のコアロジックを管理するクラス。
+画面録画のコアロジックを管理するモジュール。
 
 ### 状態遷移
 
@@ -41,46 +41,48 @@ idle ──[start()]──→ recording ──[pause()]──→ paused
                        │
                    [stop()]
                        ↓
-                     idle（RecordingResult返却）
+                     idle（録画結果を返却）
 ```
 
-### 型定義
+### データ構造
 
-```typescript
-type RecorderState = 'idle' | 'recording' | 'paused'
+**録画状態**: `idle` / `recording` / `paused` の3状態
 
-interface AudioDevice {
-  deviceId: string
-  label: string
-}
+**音声デバイス情報**:
 
-interface RecorderOptions {
-  audioDeviceId?: string
-  onStateChange?: (state: RecorderState) => void
-  onTimeUpdate?: (time: number) => void
-  onError?: (error: Error) => void
-}
+| フィールド | 型 | 説明 |
+|-----------|-----|------|
+| deviceId | 文字列 | デバイスID |
+| label | 文字列 | デバイス名 |
 
-interface RecordingResult {
-  blob: Blob       // WebMフォーマットの録画データ
-  duration: number  // 秒単位の録画時間
-}
-```
+**録画オプション**:
+
+| フィールド | 型 | 説明 |
+|-----------|-----|------|
+| audioDeviceId | 文字列 (任意) | 使用するマイクのデバイスID |
+| onStateChange | コールバック | 状態変化通知 |
+| onTimeUpdate | コールバック | 経過時間通知 |
+| onError | コールバック | エラー通知 |
+
+**録画結果**:
+
+| フィールド | 型 | 説明 |
+|-----------|-----|------|
+| blob | バイナリ | 録画データ（WebM等） |
+| duration | 数値 | 秒単位の録画時間 |
 
 ### メソッド
 
 | メソッド | 説明 |
 |---------|------|
-| `Recorder.getAudioDevices()` | 利用可能なマイクデバイス一覧を取得（`enumerateDevices`） |
-| `Recorder.requestMicPermission()` | マイクの使用許可をリクエスト |
-| `start(audioDeviceId?)` | 画面共有＋録画開始 |
-| `pause()` | 一時停止 |
-| `resume()` | 再開 |
-| `stop()` | 停止してRecordingResultを返却 |
-| `cancel()` | 録画を破棄して停止 |
-| `getStream()` | 現在のMediaStreamを取得（プレビュー用） |
-
-**ソース**: `packages/app/src/lib/recorder/index.ts`
+| getAudioDevices() | 利用可能なマイクデバイス一覧を取得 |
+| requestMicPermission() | マイクの使用許可をリクエスト |
+| start(audioDeviceId?) | 画面共有＋録画開始 |
+| pause() | 一時停止 |
+| resume() | 再開 |
+| stop() | 停止して録画結果を返却 |
+| cancel() | 録画を破棄して停止 |
+| getStream() | 現在のストリームを取得（プレビュー用） |
 
 ## 6.3 ストリーム構成
 
@@ -88,7 +90,7 @@ interface RecordingResult {
 
 ```
 ┌─────────────────────────────────────────┐
-│            getDisplayMedia()             │
+│      Screen Capture API (画面共有)        │
 │  ┌────────────┐  ┌────────────────────┐ │
 │  │ Video Track │  │ Audio Track (任意) │ │
 │  │ (画面映像)  │  │ (システム音声)     │ │
@@ -96,7 +98,7 @@ interface RecordingResult {
 └─────────────────────────────────────────┘
                     ＋
 ┌─────────────────────────────────────────┐
-│             getUserMedia()              │
+│     User Media API (マイク取得)           │
 │  ┌────────────────────┐                 │
 │  │ Audio Track (任意)  │                │
 │  │ (マイク音声)        │                │
@@ -104,90 +106,72 @@ interface RecordingResult {
 └─────────────────────────────────────────┘
                     ↓
 ┌─────────────────────────────────────────┐
-│         Combined MediaStream            │
+│           結合されたストリーム             │
 │  Video + SystemAudio + MicAudio         │
 └─────────────────────────────────────────┘
                     ↓
 ┌─────────────────────────────────────────┐
 │            MediaRecorder                │
-│  MIME: video/webm;codecs=vp9            │
+│  フォーマット: WebM (VP9推奨)             │
 │  データ収集: 1秒間隔                     │
 └─────────────────────────────────────────┘
 ```
 
-### getDisplayMedia設定
+### 画面共有の設定
+- 画面全体（モニター）を対象
+- システム音声を含む（ユーザー許可時）
 
-```typescript
-navigator.mediaDevices.getDisplayMedia({
-  video: { displaySurface: 'monitor' },
-  audio: true,   // システム音声を含む
-})
-```
-
-### getUserMedia設定（マイク）
-
-```typescript
-navigator.mediaDevices.getUserMedia({
-  audio: deviceId ? { deviceId: { exact: deviceId } } : true,
-  video: false,
-})
-```
-
-- マイクは任意（`audioDeviceId === null` で省略）
+### マイクの設定
+- 指定デバイスIDでマイクを取得
+- マイクは任意（省略可能）
 - マイクアクセス拒否時はシステム音声のみで続行
 
 ### MediaRecorder設定
 
-| 設定 | 値 |
-|------|-----|
-| MIME Type | `video/webm;codecs=vp9`（非対応時は `video/webm`） |
+| 設定 | 推奨値 |
+|------|-------|
+| フォーマット | WebM (VP9対応時はVP9コーデック) |
 | データ収集間隔 | 1000ms |
-| 時間更新間隔 | 100ms（`onTimeUpdate`コールバック） |
+| 時間更新間隔 | 100ms |
 
 ## 6.4 録画完了後の処理
 
-### VideoManagerへの登録
-
-```typescript
-const id = `project-${currentProject.id}-recording`
-await videoManager.loadVideo(id, result.blob)
-// → Blob URL作成 → <video>要素生成 → canplay待機
-```
+### 映像の読み込み
+- 録画Blobから映像要素を生成
+- 映像のネイティブ解像度（幅・高さ）を取得
 
 ### タイムラインへの自動配置
 
 録画完了時、以下のクリップが自動生成される:
 
 1. **Videoトラック**にVideoクリップ
-   - `startTime: 0`, `duration: recording.duration`
-   - `sourceFileId`: VideoManager上のID
+   - startTime: 0, duration: 録画時間
+   - 映像ファイルに紐づく
 
 2. **Audioトラック**にAudioクリップ
-   - `startTime: 0`, `duration: recording.duration`
-   - `properties.waveformPeaks`: 録画Blobから抽出した波形データ
+   - startTime: 0, duration: 録画時間
+   - 波形データ（waveformPeaks）を付与
 
-### OPFSへの保存
+### ストレージへの保存
 
 ```
-projects/{projectId}/
-├── recording.webm      ← 録画Blob
-└── edit-data.json      ← タイムライン状態（自動保存で更新）
+プロジェクトディレクトリ/
+├── 録画データ (.webm)       ← 録画Blob
+└── 編集データ (.json)       ← タイムライン状態（自動保存で更新）
 ```
-
-**ソース**: `packages/app/src/App.tsx`（録画ハンドラ部分）
 
 ## 6.5 波形データの抽出
 
-AudioトラックのクリップにはWaveform（波形）データが付与される。
+Audioトラックのクリップには波形データが付与される。
 
 ### 処理フロー
 
 ```
-WebM Blob
-  ↓ AudioContext.decodeAudioData()
-Float32Array (PCMデータ)
+録画Blob
+  ↓ 音声デコード (Web Audio API等)
+PCMデータ
   ↓ ピーク値の抽出（サンプリング）
-number[] (waveformPeaks)
+ピーク値配列
   ↓ クリップのpropertiesに保存
 タイムラインで波形表示
 ```
@@ -196,30 +180,30 @@ number[] (waveformPeaks)
 
 ### 状態変数
 
-| 変数 | 型 | 説明 |
+| 状態 | 型 | 説明 |
 |------|-----|------|
-| `recording` | `RecordingResult \| null` | 録画結果 |
-| `videoId` | `string \| null` | VideoManager上のID |
-| `isRecording` | `boolean` | 録画中フラグ |
-| `isRecordingPreparing` | `boolean` | 準備中フラグ |
-| `recordingStream` | `MediaStream \| null` | ライブプレビュー用ストリーム |
-| `recordingTime` | `number` | 録画経過時間（秒） |
-| `audioDevices` | `AudioDevice[]` | マイクデバイス一覧 |
-| `selectedAudioDeviceId` | `string` | 選択中のマイクID |
+| 録画結果 | 録画結果 or null | 直近の録画データ |
+| 映像ID | 文字列 or null | 映像要素のID |
+| 録画中フラグ | 真偽値 | 録画中かどうか |
+| 準備中フラグ | 真偽値 | 画面共有ダイアログ表示中 |
+| ライブストリーム | ストリーム or null | プレビュー用ストリーム |
+| 録画経過時間 | 数値 | 秒単位 |
+| 音声デバイス一覧 | 配列 | 利用可能なマイク |
+| 選択中のマイクID | 文字列 | ユーザーが選択したマイク |
 
 ### 表示条件
 
 | 状態 | UI表示 |
 |------|--------|
-| `!videoId && !isRecording` | 録画設定モーダル |
-| `isRecordingPreparing` | スピナー |
-| `isRecording` | ヘッダーに録画タイマー＋停止ボタン、プレビューにライブストリーム |
-| `videoId` あり | 通常のエディタ画面 |
+| 映像なし & 非録画中 | 録画設定モーダル |
+| 準備中 | スピナー |
+| 録画中 | ヘッダーに録画タイマー＋停止ボタン、プレビューにライブストリーム |
+| 映像あり | 通常のエディタ画面 |
 
 ## 6.7 エラーハンドリング
 
 | エラー | 原因 | 対応 |
 |--------|------|------|
-| `NotAllowedError` | 画面共有が拒否された | アラート表示「画面共有が許可されていません」 |
+| 権限拒否 | 画面共有が拒否された | アラート表示「画面共有が許可されていません」 |
 | マイクアクセス拒否 | ユーザーが拒否 | マイクなしで続行（サイレントフォールバック） |
-| ストリーム終了 | ユーザーが共有を停止 | `stop()` を自動呼出し |
+| ストリーム終了 | ユーザーが共有を停止 | 録画を自動停止 |

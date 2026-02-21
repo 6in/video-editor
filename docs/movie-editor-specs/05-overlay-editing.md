@@ -6,16 +6,16 @@
 
 | 種別 | 用途 | 表示例 |
 |------|------|--------|
-| `text` | テキスト注釈 | フォント、色、縁取り |
-| `arrow` | 矢印で指し示す | 始点→終点、色、太さ、縁取り |
-| `rect` | 矩形で囲む | 枠線色、太さ、塗りつぶし |
+| text | テキスト注釈 | フォント、色、縁取り |
+| arrow | 矢印で指し示す | 始点→終点、色、太さ、縁取り |
+| rect | 矩形で囲む | 枠線色、太さ、塗りつぶし |
 
 ## 5.2 オーバーレイの追加
 
 1. ツールバーの追加ボタンをクリック
 2. ランダムな位置（x: 0.15-0.45, y: 0.15-0.45）にデフォルトサイズで配置
 3. 対応するクリップをオーバーレイトラックに作成
-4. `AddOverlayCommand` でUndo/Redo対応
+4. Undo/Redo対応のコマンドとして実行
 
 ### デフォルト値
 
@@ -25,7 +25,7 @@
 | arrow | 0.3 | 0.2 | arrowColor: '#ffffff', arrowWidth: 0.005 |
 | rect | 0.25 | 0.2 | strokeColor: '#ffffff', strokeWidth: 0.005 |
 
-## 5.3 オーバーレイの操作（OverlayEditor）
+## 5.3 オーバーレイの操作
 
 ### 選択
 - オーバーレイをクリックして選択
@@ -65,9 +65,7 @@
 - テキストオーバーレイをダブルクリックで編集モードに入る
 - インライン入力で直接テキストを変更
 
-**ソース**: `packages/app/src/components/OverlayEditor/OverlayEditor.tsx`
-
-## 5.4 プロパティパネル（PropertyEditor）
+## 5.4 プロパティパネル
 
 オーバーレイ選択時にプレビュー右側に表示されるプロパティ編集パネル。
 
@@ -101,10 +99,8 @@
 
 ### Undo/Redo対応
 - プロパティ変更開始時に現在値を記録
-- フォーカスを外した時点（`onBlur`）で `UpdateOverlayCommand` を生成
+- フォーカスを外した時点でコマンドを生成
 - これにより個々の文字入力ではなく、編集操作単位でUndoが効く
-
-**ソース**: `packages/app/src/components/PropertyEditor.tsx`
 
 ## 5.5 座標系と表示変換
 
@@ -133,26 +129,24 @@
 ```
 Overlay {x: 0.2, y: 0.3}
          │
-         ▼  getDisplayArea(canvasW, canvasH, videoW, videoH)
+         ▼  表示領域を算出 (canvasW, canvasH, videoW, videoH)
 DisplayArea {x: 50, y: 0, width: 540, height: 360}
          │
-         ▼  ratioToDisplay(0.2, 0.3, area)
+         ▼  比率 → ディスプレイ変換
 DisplayPixel {x: 158, y: 108}
 ```
 
 **逆変換（マウス操作 → 座標保存時）**:
 ```
-MouseEvent {clientX: 200, clientY: 150}
+マウスイベント {clientX: 200, clientY: 150}
          │
-         ▼  displayToRatio(dx, dy, area)
+         ▼  ディスプレイ → 比率変換
 Ratio {x: 0.278, y: 0.417}
 ```
-
-**ソース**: `packages/app/src/lib/coordinates.ts`
 
 ## 5.6 オーバーレイの削除
 
 1. オーバーレイを選択
 2. `Delete` / `Backspace` キーを押す
-3. `RemoveOverlayCommand` でクリップも同時削除
+3. Undo/Redo対応のコマンドでクリップも同時削除
 4. Undo で復元可能

@@ -22,35 +22,35 @@
 
 ```
 ┌─────────────────────────────────────────────────┐
-│  UIレイヤー (React Components)                    │
+│  UIレイヤー                                       │
 │  プロジェクト一覧 / エディタ / プレビュー / タイムライン  │
 ├─────────────────────────────────────────────────┤
-│  状態管理レイヤー (Zustand Stores)                 │
-│  ProjectStore / TimelineStore / CommandStore       │
+│  状態管理レイヤー                                  │
+│  プロジェクトストア / タイムラインストア / コマンドストア  │
 ├─────────────────────────────────────────────────┤
 │  ビジネスロジックレイヤー                            │
 │  座標変換 / カット計算 / フィルター構築 / 波形解析      │
 ├─────────────────────────────────────────────────┤
 │  インフラレイヤー                                   │
-│  OPFS永続化 / FFmpeg.wasm / MediaRecorder API      │
+│  永続化 / 映像エンコード / 画面録画                   │
 └─────────────────────────────────────────────────┘
 ```
 
-### 技術スタック
+### 技術要件
 
-| カテゴリ | 技術 | 役割 |
-|---------|------|------|
-| UI | React 19 + TypeScript | コンポーネントベースUI |
-| スタイル | Tailwind CSS | ユーティリティファーストCSS |
-| 状態管理 | Zustand | 軽量ストア |
-| 映像処理 | FFmpeg.wasm | ブラウザ内エンコード |
-| 永続化 | OPFS (Origin Private File System) | プロジェクトデータ保存 |
-| 録画 | MediaRecorder API + getDisplayMedia | 画面キャプチャ |
-| ビルド | Vite | 開発サーバー + バンドル |
+本仕様はブラウザ上で動作するSPA（Single Page Application）として設計されている。実装にあたり以下のカテゴリの技術が必要となる。
+
+| カテゴリ | 要件 |
+|---------|------|
+| UIフレームワーク | コンポーネントベースのUI構築が可能なもの |
+| 状態管理 | リアクティブなストアで複数コンポーネント間の状態共有が可能なもの |
+| 映像エンコード | ブラウザ内でMP4/GIF出力が可能なもの（例: FFmpegのWASM版など） |
+| ブラウザ永続化 | バイナリデータ（録画ファイル）を保存できるブラウザストレージAPI |
+| 画面録画 | Screen Capture API（`getDisplayMedia`）+ MediaRecorder API |
 
 ### ブラウザ要件
 
-FFmpeg.wasmが`SharedArrayBuffer`を使用するため、以下のHTTPヘッダーが必須：
+映像エンコードエンジンが`SharedArrayBuffer`を使用する場合、以下のHTTPヘッダーが必須：
 
 ```
 Cross-Origin-Opener-Policy: same-origin
@@ -82,43 +82,4 @@ Cross-Origin-Embedder-Policy: require-corp
 ├───────┴──────────────────────────────────────────-┤
 │ ツールバー（オーバーレイ追加 / カット / エクスポート）   │
 └──────────────────────────────────────────────────-┘
-```
-
-## 1.4 ソースコード構成
-
-```
-packages/
-├── app/src/
-│   ├── App.tsx                    メインエディタコンポーネント
-│   ├── types/index.ts             コア型定義
-│   ├── stores/                    Zustandストア
-│   │   ├── projectStore.ts        プロジェクト管理
-│   │   ├── timelineStore.ts       タイムライン状態
-│   │   ├── commandStore.ts        Undo/Redo履歴
-│   │   └── uiStore.ts             UI状態
-│   ├── components/
-│   │   ├── CanvasPreview.tsx       ビデオプレビュー
-│   │   ├── ExportButton.tsx        エクスポートUI
-│   │   ├── PropertyEditor.tsx      プロパティ編集パネル
-│   │   ├── ProjectList.tsx         プロジェクト一覧
-│   │   ├── Dialog.tsx              確認ダイアログ
-│   │   └── OverlayEditor/         オーバーレイ編集
-│   └── lib/
-│       ├── commands/               コマンドパターン
-│       ├── export/index.ts         FFmpegエクスポート
-│       ├── ffmpeg/index.ts         FFmpegローダー
-│       ├── opfs/index.ts           OPFS API
-│       ├── storage/project-store.ts プロジェクト永続化
-│       ├── recorder/index.ts       画面録画
-│       ├── video-manager.ts        映像要素管理
-│       ├── cut-regions.ts          カット領域計算
-│       ├── coordinates.ts          座標変換
-│       └── audio-waveform.ts       波形解析
-│
-└── components/src/
-    └── timeline/
-        ├── Timeline.tsx            タイムライン本体
-        ├── TimeRuler.tsx           時刻目盛り
-        ├── WaveformCanvas.tsx      波形描画
-        └── types.ts               タイムライン型定義
 ```

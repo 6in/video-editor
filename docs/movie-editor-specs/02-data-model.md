@@ -2,164 +2,165 @@
 
 動画エディタのデータ構造を定義する。すべてのデータはプロジェクト単位で管理される。
 
+> 以下のデータ定義は言語非依存の擬似構造体として記述する。
+
 ## 2.1 プロジェクト
 
 プロジェクトは編集作業の最上位単位。
 
-```typescript
-Project {
-  id: string              // UUID
-  name: string            // プロジェクト名
-  createdAt: number       // 作成日時 (Unix timestamp ms)
-  updatedAt: number       // 更新日時
-  mediaFiles: MediaFileInfo[]  // 関連メディアファイル
-}
-```
+### Project
 
-```typescript
-MediaFileInfo {
-  id: string
-  name: string
-  type: 'video' | 'audio'
-  durationSec: number
-  width?: number          // 映像の場合のみ
-  height?: number
-  sizeBytes: number
-}
-```
+| フィールド | 型 | 説明 |
+|-----------|-----|------|
+| id | 文字列 | UUID |
+| name | 文字列 | プロジェクト名 |
+| createdAt | 数値 | 作成日時 (Unix timestamp ms) |
+| updatedAt | 数値 | 更新日時 |
+| mediaFiles | MediaFileInfo[] | 関連メディアファイル |
 
-**ソース**: `packages/app/src/types/index.ts`
+### MediaFileInfo
+
+| フィールド | 型 | 説明 |
+|-----------|-----|------|
+| id | 文字列 | ファイルID |
+| name | 文字列 | ファイル名 |
+| type | 列挙 | `video` / `audio` |
+| durationSec | 数値 | 再生時間（秒） |
+| width | 数値 (任意) | 映像幅（映像の場合のみ） |
+| height | 数値 (任意) | 映像高さ |
+| sizeBytes | 数値 | ファイルサイズ |
 
 ## 2.2 編集データ (EditData)
 
 プロジェクトの編集状態を表す永続化対象データ。
 
-```typescript
-EditData {
-  projectId: string
-  timeline: Timeline
-  overlays: OverlayData[]
-  videoFileName?: string
-  videoDuration?: number
-  overlayCoordSpace?: 'ratio'  // 座標系識別子
-}
-```
+### EditData
 
-**ソース**: `packages/app/src/types/index.ts`, `packages/app/src/lib/storage/project-store.ts`
+| フィールド | 型 | 説明 |
+|-----------|-----|------|
+| projectId | 文字列 | プロジェクトID |
+| timeline | Timeline | タイムラインデータ |
+| overlays | Overlay[] | オーバーレイ一覧 |
+| videoFileName | 文字列 (任意) | 映像ファイル名 |
+| videoDuration | 数値 (任意) | 映像の長さ（秒） |
+| overlayCoordSpace | 文字列 (任意) | 座標系識別子（`ratio`） |
 
 ## 2.3 タイムライン
 
 タイムラインは複数のトラックを持ち、各トラックは複数のクリップを持つ。
 
-### タイムライン構造
+### Timeline
 
-```typescript
-Timeline {
-  totalDuration: number   // 全体の長さ (秒)
-  tracks: Track[]         // トラック一覧
-  fps: number             // フレームレート (デフォルト 30)
-}
-```
+| フィールド | 型 | 説明 |
+|-----------|-----|------|
+| totalDuration | 数値 | 全体の長さ（秒） |
+| tracks | Track[] | トラック一覧 |
+| fps | 数値 | フレームレート（デフォルト 30） |
 
-### トラック
+### Track
 
-```typescript
-Track {
-  id: string
-  type: TrackType         // 'video' | 'audio' | 'overlay' | 'cut'
-  name: string            // 表示名
-  clips: Clip[]
-  muted: boolean
-  visible: boolean
-}
-```
+| フィールド | 型 | 説明 |
+|-----------|-----|------|
+| id | 文字列 | トラックID |
+| type | 列挙 | `video` / `audio` / `overlay` / `cut` |
+| name | 文字列 | 表示名 |
+| clips | Clip[] | クリップ一覧 |
+| muted | 真偽値 | ミュート状態 |
+| visible | 真偽値 | 表示状態 |
 
 **トラックの種類と役割**:
 
 | トラック種別 | 用途 | クリップの移動 | クリップのトリム |
 |------------|------|---------------|----------------|
-| `video` | メイン映像 | 不可（ロック） | 不可（ロック） |
-| `audio` | 音声波形 | 不可（ロック） | 不可（ロック） |
-| `overlay` | テキスト/矢印/矩形 | 可能 | 可能 |
-| `cut` | カット領域 | 可能 | 可能 |
+| video | メイン映像 | 不可（ロック） | 不可（ロック） |
+| audio | 音声波形 | 不可（ロック） | 不可（ロック） |
+| overlay | テキスト/矢印/矩形 | 可能 | 可能 |
+| cut | カット領域 | 可能 | 可能 |
 
-### クリップ
+### Clip
 
 クリップはトラック上の1つの要素。開始時刻と長さで時間軸上の位置を定義する。
 
-```typescript
-Clip {
-  id: string
-  trackId: string         // 所属トラックID
-  type: ClipType          // 'video' | 'audio' | 'text' | 'arrow' | 'rect' | 'cut'
-  startTime: number       // 開始時刻 (秒)
-  duration: number        // 長さ (秒)
-  sourceOffset: number    // ソース内のオフセット
-  sourceFileId: string    // 関連ファイルID（オーバーレイの場合はoverlay.id）
-  cutRegions: CutRegion[] // カット領域
-  properties?: ClipProperties
-}
-```
+| フィールド | 型 | 説明 |
+|-----------|-----|------|
+| id | 文字列 | クリップID |
+| trackId | 文字列 | 所属トラックID |
+| type | 列挙 | `video` / `audio` / `text` / `arrow` / `rect` / `cut` |
+| startTime | 数値 | 開始時刻（秒） |
+| duration | 数値 | 長さ（秒） |
+| sourceOffset | 数値 | ソース内のオフセット |
+| sourceFileId | 文字列 | 関連ファイルID（オーバーレイの場合はoverlayのID） |
+| cutRegions | CutRegion[] | カット領域 |
+| properties | ClipProperties (任意) | 種別固有のプロパティ |
 
-### クリップのプロパティ
+### ClipProperties
 
 クリップの種類によって異なるプロパティを持つ。
 
-```typescript
-ClipProperties {
-  // テキスト
-  text?: string
-  fontSize?: number        // 映像幅に対する比率 (例: 0.04)
-  fontColor?: string       // CSS色形式
-  fontFamily?: string
-  textStrokeColor?: string
-  textStrokeWidth?: number
+**テキスト関連**:
 
-  // 矢印
-  x1?: number; y1?: number  // 始点 (比率座標)
-  x2?: number; y2?: number  // 終点 (比率座標)
-  arrowColor?: string
-  arrowWidth?: number
-  arrowStrokeColor?: string
-  arrowStrokeWidth?: number
+| プロパティ | 型 | 説明 |
+|-----------|-----|------|
+| text | 文字列 | 表示テキスト |
+| fontSize | 数値 | 映像幅に対する比率（例: 0.04） |
+| fontColor | 文字列 | 文字色（CSS色形式） |
+| fontFamily | 文字列 | フォントファミリー |
+| textStrokeColor | 文字列 | 縁取り色 |
+| textStrokeWidth | 数値 | 縁取り太さ（映像幅比率） |
 
-  // 矩形
-  strokeColor?: string
-  strokeWidth?: number
-  fillColor?: string
-  borderRadius?: number
+**矢印関連**:
 
-  // 音声
-  waveformPeaks?: number[] // 波形データ
+| プロパティ | 型 | 説明 |
+|-----------|-----|------|
+| x1, y1 | 数値 | 始点（比率座標） |
+| x2, y2 | 数値 | 終点（比率座標） |
+| arrowColor | 文字列 | 矢印の色 |
+| arrowWidth | 数値 | 線の太さ（映像幅比率） |
+| arrowStrokeColor | 文字列 | 縁取り色 |
+| arrowStrokeWidth | 数値 | 縁取り太さ |
 
-  // 位置 (エクスポート用)
-  posX?: number
-  posY?: number
-}
-```
+**矩形関連**:
 
-**ソース**: `packages/app/src/types/index.ts`, `packages/components/src/timeline/types.ts`
+| プロパティ | 型 | 説明 |
+|-----------|-----|------|
+| strokeColor | 文字列 | 枠線色 |
+| strokeWidth | 数値 | 枠線太さ |
+| fillColor | 文字列 | 塗りつぶし色 |
+| borderRadius | 数値 | 角丸半径 |
+
+**音声関連**:
+
+| プロパティ | 型 | 説明 |
+|-----------|-----|------|
+| waveformPeaks | 数値配列 | 波形データ |
+
+**位置（エクスポート用）**:
+
+| プロパティ | 型 | 説明 |
+|-----------|-----|------|
+| posX | 数値 | X座標 |
+| posY | 数値 | Y座標 |
 
 ## 2.4 オーバーレイ
 
 オーバーレイは映像上に重ねて表示する要素。座標はすべて映像サイズに対する比率（0〜1）で管理する。
 
-```typescript
-Overlay {
-  id: string
-  type: 'text' | 'arrow' | 'rect'
-  x: number               // 左上X (映像幅に対する比率 0-1)
-  y: number               // 左上Y (映像高さに対する比率 0-1)
-  width: number            // 幅 (比率)
-  height: number           // 高さ (比率)
-  properties: Record<string, any>
-}
-```
+### Overlay
+
+| フィールド | 型 | 説明 |
+|-----------|-----|------|
+| id | 文字列 | オーバーレイID |
+| type | 列挙 | `text` / `arrow` / `rect` |
+| x | 数値 | 左上X（映像幅に対する比率 0-1） |
+| y | 数値 | 左上Y（映像高さに対する比率 0-1） |
+| width | 数値 | 幅（比率） |
+| height | 数値 | 高さ（比率） |
+| properties | 連想配列 | 種別固有のプロパティ |
 
 **オーバーレイとクリップの関係**:
 - 各オーバーレイは対応するクリップを持つ（`sourceFileId === overlay.id`）
 - クリップの `startTime` と `duration` がオーバーレイの表示期間を決定
-- オーバーレイの位置・見た目は `Overlay` オブジェクトに、時間情報は `Clip` に格納
+- オーバーレイの位置・見た目は Overlay に、時間情報は Clip に格納
 
 ```
 Overlay (空間情報)          Clip (時間情報)
@@ -169,34 +170,28 @@ Overlay (空間情報)          Clip (時間情報)
 └── properties              └── trackId
 ```
 
-**ソース**: `packages/app/src/components/OverlayEditor/types.ts`
-
 ## 2.5 カット領域
 
 映像から除外する時間範囲。
 
-```typescript
-CutRegion {
-  start: number   // 開始時刻 (秒)
-  end: number     // 終了時刻 (秒)
-}
-```
+### CutRegion
+
+| フィールド | 型 | 説明 |
+|-----------|-----|------|
+| start | 数値 | 開始時刻（秒） |
+| end | 数値 | 終了時刻（秒） |
 
 **キープセグメント（カットの補集合）**:
 
-```typescript
-KeepSegment {
-  start: number
-  end: number
-}
-```
+| フィールド | 型 | 説明 |
+|-----------|-----|------|
+| start | 数値 | 開始時刻（秒） |
+| end | 数値 | 終了時刻（秒） |
 
 例: 10秒の動画で 3-5秒をカットした場合:
 - CutRegion: `[{start: 3, end: 5}]`
 - KeepSegments: `[{start: 0, end: 3}, {start: 5, end: 10}]`
 - 出力動画: 8秒（0-3秒 + 5-10秒を結合）
-
-**ソース**: `packages/app/src/lib/cut-regions.ts`
 
 ## 2.6 座標系
 
@@ -213,7 +208,7 @@ KeepSegment {
 │ (0,1)      (1,1) │
 └──────────────────┘
          │
-         ▼ getDisplayArea() + ratioToDisplay()
+         ▼ 表示領域算出 + 比率→ピクセル変換
 ディスプレイ座標空間 (ピクセル)
 ┌──────────────────────────┐
 │  ┌──────────────────┐    │  ← レターボックス/ピラーボックス対応
@@ -223,12 +218,10 @@ KeepSegment {
 └──────────────────────────┘
 ```
 
-**変換ユーティリティ**:
-- `getDisplayArea(canvasW, canvasH, videoW, videoH)` → 映像の表示領域を算出
-- `ratioToDisplay(rx, ry, area)` → 比率座標 → ディスプレイピクセル
-- `displayToRatio(dx, dy, area)` → ディスプレイピクセル → 比率座標
-
-**ソース**: `packages/app/src/lib/coordinates.ts`
+**必要な変換ユーティリティ**:
+- **表示領域算出**: キャンバスサイズと映像サイズから映像の表示領域を算出
+- **比率→ディスプレイ**: 比率座標をディスプレイピクセルに変換
+- **ディスプレイ→比率**: ディスプレイピクセルを比率座標に逆変換（マウス操作時）
 
 ## 2.7 エンティティ関連図
 
@@ -243,6 +236,6 @@ Project (1)
 │   │           └── type: cut → カット領域を表現
 │   └── Overlay (N)
 │       └── Clip に sourceFileId で紐づく
-├── recording.webm (1)  → 録画データ
-└── media-{id}.{ext} (N) → インポートメディア
+├── 録画データ (1)       → 映像バイナリ
+└── メディアファイル (N)  → インポートメディア
 ```

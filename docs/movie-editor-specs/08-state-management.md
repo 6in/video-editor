@@ -1,154 +1,136 @@
 # 8. 状態管理と永続化
 
-Zustandによるリアクティブな状態管理、Commandパターンによるundo/redo、OPFSによるブラウザ内永続化。
+リアクティブな状態管理、Commandパターンによるundo/redo、ブラウザ内永続化。
 
 ## 8.1 ストアの全体像
 
 ```
 ┌──────────────────────────────────────────────────┐
-│                   UI (React)                      │
+│                   UIレイヤー                       │
 │                                                   │
-│  ┌─────────────┐  ┌──────────────┐  ┌──────────┐ │
-│  │ projectStore │  │timelineStore │  │commandStore│ │
-│  │             │  │              │  │           │ │
-│  │ - projects  │  │ - timeline   │  │ - history │ │
-│  │ - current   │  │ - tracks     │  │ - canUndo │ │
-│  │ - screen    │  │ - clips      │  │ - canRedo │ │
-│  └──────┬──────┘  └──────┬───────┘  └─────┬─────┘ │
-│         │                │                 │       │
-└─────────┼────────────────┼─────────────────┼───────┘
-          │                │                 │
-          ▼                ▼                 ▼
+│  ┌──────────────┐ ┌──────────────┐ ┌───────────┐ │
+│  │プロジェクト    │ │タイムライン    │ │コマンド履歴 │ │
+│  │ストア        │ │ストア        │ │ストア      │ │
+│  │              │ │              │ │           │ │
+│  │ - projects   │ │ - timeline   │ │ - history │ │
+│  │ - current    │ │ - tracks     │ │ - canUndo │ │
+│  │ - screen     │ │ - clips      │ │ - canRedo │ │
+│  └──────┬───────┘ └──────┬───────┘ └─────┬─────┘ │
+│         │                │                │       │
+└─────────┼────────────────┼────────────────┼───────┘
+          │                │                │
+          ▼                ▼                ▼
 ┌─────────────────────────────────────────────────┐
-│                 OPFS (永続化層)                   │
-│  projects/{id}/edit-data.json                    │
-│  projects/{id}/recording.webm                    │
+│              永続化層（ブラウザストレージ）          │
+│  プロジェクト別ディレクトリに編集データ・録画を保存   │
 └─────────────────────────────────────────────────┘
 ```
 
-## 8.2 useProjectStore
+## 8.2 プロジェクトストア
 
 プロジェクトの一覧管理、作成、選択、削除を担当。
 
 ### 状態
 
-```typescript
-interface ProjectState {
-  projects: Project[]
-  currentProject: Project | null
-  screen: 'project-list' | 'editor'
-  isLoading: boolean
-}
-```
+| フィールド | 型 | 説明 |
+|-----------|-----|------|
+| projects | Project[] | プロジェクト一覧 |
+| currentProject | Project or null | 現在開いているプロジェクト |
+| screen | 列挙 | `project-list` / `editor` |
+| isLoading | 真偽値 | ロード中フラグ |
 
 ### アクション
 
 | アクション | 説明 |
 |-----------|------|
-| `loadProjects()` | localStorageからプロジェクト一覧を読み込み |
-| `createProject(name)` | 新規プロジェクトを作成（UUID生成） |
-| `selectProject(id)` | プロジェクトを選択し、screen を 'editor' に遷移 |
-| `deleteProject(id)` | プロジェクト削除（localStorage + OPFSのファイル） |
-| `updateProject(id, updates)` | メタデータ更新 |
-| `closeProject()` | エディタを閉じて 'project-list' に戻る |
+| loadProjects() | ブラウザ永続ストレージからプロジェクト一覧を読み込み |
+| createProject(name) | 新規プロジェクトを作成（UUID生成） |
+| selectProject(id) | プロジェクトを選択し、画面をエディタに遷移 |
+| deleteProject(id) | プロジェクト削除（メタデータ + ファイル） |
+| updateProject(id, updates) | メタデータ更新 |
+| closeProject() | エディタを閉じてプロジェクト一覧に戻る |
 
 ### 永続化
 
-- **保存先**: localStorage（キー `'movie-editor-projects'`）
+- **保存先**: ブラウザ永続ストレージ（Key-Valueストア）
 - **保存タイミング**: プロジェクトの作成・更新・削除時に即座に保存
 - **保存内容**: プロジェクトのメタデータ（ID, 名前, 日時, メディアファイル情報）
 
-**ソース**: `packages/app/src/stores/projectStore.ts`
-
-## 8.3 useTimelineStore
+## 8.3 タイムラインストア
 
 タイムラインの状態（トラック、クリップ、再生位置、ズーム）を管理。
 
 ### 状態
 
-```typescript
-interface TimelineState {
-  timeline: Timeline
-  currentTime: number
-  selectedClipId: string | null
-  isPlaying: boolean
-  zoom: number              // 10-200
-}
-
-interface Timeline {
-  totalDuration: number
-  tracks: Track[]
-  fps: number
-}
-```
+| フィールド | 型 | 説明 |
+|-----------|-----|------|
+| timeline | Timeline | タイムラインデータ（トラック・クリップ含む） |
+| currentTime | 数値 | 現在の再生位置（秒） |
+| selectedClipId | 文字列 or null | 選択中クリップのID |
+| isPlaying | 真偽値 | 再生中フラグ |
+| zoom | 数値 | ズームレベル（10-200） |
 
 ### アクション
 
 | カテゴリ | アクション | 説明 |
 |---------|-----------|------|
-| 再生制御 | `setCurrentTime(time)` | プレイヘッド位置を更新 |
-| | `setIsPlaying(playing)` | 再生/停止の切り替え |
-| 表示 | `setZoom(zoom)` | ズームレベル設定（10-200にクランプ） |
-| 選択 | `selectClip(clipId)` | クリップを選択/選択解除 |
-| トラック | `addTrack(track)` | トラック追加（UUID自動生成） |
-| | `removeTrack(trackId)` | トラック削除 |
-| クリップ | `addClip(trackId, clip)` | クリップ追加（UUID自動生成） |
-| | `updateClip(clipId, updates)` | クリップのプロパティ更新 |
-| | `moveClip(clipId, trackId, startTime)` | クリップの移動 |
-| | `removeClip(clipId)` | クリップ削除 |
-| クエリ | `getClip(clipId)` | クリップ取得 |
-| | `getTrack(trackId)` | トラック取得 |
-| | `getTracks()` | 全トラック取得 |
-| リセット | `resetTimeline()` | タイムライン状態を初期化 |
+| 再生制御 | setCurrentTime(time) | プレイヘッド位置を更新 |
+| | setIsPlaying(playing) | 再生/停止の切り替え |
+| 表示 | setZoom(zoom) | ズームレベル設定（10-200にクランプ） |
+| 選択 | selectClip(clipId) | クリップを選択/選択解除 |
+| トラック | addTrack(track) | トラック追加（UUID自動生成） |
+| | removeTrack(trackId) | トラック削除 |
+| クリップ | addClip(trackId, clip) | クリップ追加（UUID自動生成） |
+| | updateClip(clipId, updates) | クリップのプロパティ更新 |
+| | moveClip(clipId, trackId, startTime) | クリップの移動 |
+| | removeClip(clipId) | クリップ削除 |
+| クエリ | getClip(clipId) | クリップ取得 |
+| | getTrack(trackId) | トラック取得 |
+| | getTracks() | 全トラック取得 |
+| リセット | resetTimeline() | タイムライン状態を初期化 |
 
 ### 永続化
 
-- timelineStore自体は永続化を行わない
-- App.tsxの自動保存機能を通じてOPFSに保存される
+- タイムラインストア自体は永続化を行わない
+- メインアプリの自動保存機能を通じてブラウザストレージに保存される
 
-**ソース**: `packages/app/src/stores/timelineStore.ts`
-
-## 8.4 useCommandStore（Undo/Redo）
+## 8.4 コマンド履歴ストア（Undo/Redo）
 
 Commandパターンによる操作履歴の管理。
 
 ### 状態
 
-```typescript
-interface CommandStore {
-  canUndo: boolean
-  canRedo: boolean
-  historyLength: number
-  currentIndex: number
-}
-```
+| フィールド | 型 | 説明 |
+|-----------|-----|------|
+| canUndo | 真偽値 | Undo可能かどうか |
+| canRedo | 真偽値 | Redo可能かどうか |
+| historyLength | 数値 | 履歴の長さ |
+| currentIndex | 数値 | 現在の位置 |
 
 ### アクション
 
 | アクション | 説明 |
 |-----------|------|
-| `execute(command)` | コマンドを実行して履歴に追加 |
-| `record(command)` | 実行済みコマンドを履歴に記録（状態は適用済み） |
-| `undo()` | 直前のコマンドを取り消し |
-| `redo()` | 取り消したコマンドをやり直し |
-| `clear()` | 履歴をすべてクリア |
-
-**ソース**: `packages/app/src/stores/commandStore.ts`
+| execute(command) | コマンドを実行して履歴に追加 |
+| record(command) | 実行済みコマンドを履歴に記録（状態は適用済み） |
+| undo() | 直前のコマンドを取り消し |
+| redo() | 取り消したコマンドをやり直し |
+| clear() | 履歴をすべてクリア |
 
 ## 8.5 Commandパターン
 
-### インターフェース
+### コマンドインターフェース
 
-```typescript
-interface Command {
-  execute(): void    // コマンドの実行
-  undo(): void       // 取り消し
-  redo(): void       // やり直し
-  readonly description: string
-}
-```
+各コマンドは以下の操作を実装する:
 
-### CommandHistoryクラス
+| メソッド | 説明 |
+|---------|------|
+| execute() | コマンドの実行 |
+| undo() | 取り消し |
+| redo() | やり直し |
+| description | コマンドの説明文 |
+
+### コマンド履歴の管理
 
 ```
 履歴配列:  [Cmd1] [Cmd2] [Cmd3] [Cmd4]
@@ -156,12 +138,10 @@ interface Command {
                          currentIndex
 ```
 
-- 最大履歴数: **50**
-- `execute()` / `record()` → 配列に追加、currentIndex後の履歴は破棄
-- `undo()` → `commands[currentIndex].undo()` 呼出し、currentIndex--
-- `redo()` → currentIndex++、`commands[currentIndex].redo()` 呼出し
-
-**ソース**: `packages/app/src/lib/commands/CommandHistory.ts`
+- **最大履歴数**: 設定可能（推奨: 50件程度）
+- execute() / record() → 配列に追加、currentIndex後の履歴は破棄
+- undo() → 現在のコマンドの undo() を呼び、currentIndex を1つ戻す
+- redo() → currentIndex を1つ進め、そのコマンドの redo() を呼ぶ
 
 ### コマンド一覧
 
@@ -169,90 +149,79 @@ interface Command {
 
 | コマンド | 説明 | 記録内容 |
 |---------|------|---------|
-| `MoveClipCommand` | クリップの移動 | clipId, 旧startTime, 新startTime |
-| `TrimClipCommand` | クリップのトリム | clipId, 旧/新startTime, 旧/新duration |
-| `AddClipCommand` | クリップの追加 | trackId, クリップデータ |
-| `RemoveClipCommand` | クリップの削除 | クリップの完全なスナップショット |
-| `MoveClipToTrackCommand` | トラック間移動 | クリップ, 新trackId, 新startTime |
-
-**ソース**: `packages/app/src/lib/commands/clipCommands.ts`
+| クリップ移動 | クリップの時間位置変更 | クリップID, 旧startTime, 新startTime |
+| クリップトリム | クリップの長さ変更 | クリップID, 旧/新startTime, 旧/新duration |
+| クリップ追加 | 新しいクリップの追加 | トラックID, クリップデータ |
+| クリップ削除 | クリップの削除 | クリップの完全なスナップショット |
+| トラック間移動 | 別トラックへの移動 | クリップ, 新トラックID, 新startTime |
 
 #### オーバーレイ操作コマンド
 
 | コマンド | 説明 | 記録内容 |
 |---------|------|---------|
-| `AddOverlayCommand` | オーバーレイ追加 | overlay, clipData, clipTrackId |
-| `RemoveOverlayCommand` | オーバーレイ削除 | overlay, 対応クリップのスナップショット |
-| `UpdateOverlayCommand` | プロパティ変更 | overlayId, 旧状態, 新状態 |
-
-**ソース**: `packages/app/src/lib/commands/overlayCommands.ts`
+| オーバーレイ追加 | オーバーレイ＋クリップの同時追加 | オーバーレイデータ, クリップデータ, トラックID |
+| オーバーレイ削除 | オーバーレイ＋クリップの同時削除 | オーバーレイ, 対応クリップのスナップショット |
+| オーバーレイ更新 | プロパティ変更 | オーバーレイID, 旧状態, 新状態 |
 
 ### execute vs record
 
 | メソッド | 使い分け |
 |---------|---------|
-| `execute(cmd)` | UIアクションでコマンドを実行する場合（execute→状態変更→履歴追加） |
-| `record(cmd)` | ドラッグ操作など、状態変更が先に行われた場合（状態変更済み→履歴追加のみ） |
+| execute(cmd) | UIアクションでコマンドを実行する場合（実行→状態変更→履歴追加） |
+| record(cmd) | ドラッグ操作など、状態変更が先に行われた場合（状態変更済み→履歴追加のみ） |
 
-## 8.6 OPFS永続化
+## 8.6 ブラウザ永続化
 
 ### ディレクトリ構造
 
+プロジェクトごとにディレクトリを作成し、編集データと録画データを保存する。
+
 ```
-OPFS Root
+ストレージルート
 └── projects/
     └── {projectId}/
         ├── edit-data.json      # タイムライン + オーバーレイ状態
         └── recording.webm      # 録画データ（Blob）
 ```
 
-### OPFSモジュール
+### ストレージ操作
 
-| 関数 | 説明 |
+| 操作 | 説明 |
 |------|------|
-| `initStorage()` | OPFSルートの初期化 |
-| `saveFile(projectId, fileName, blob)` | ファイル書き込み |
-| `readFile(projectId, fileName)` | ファイル読み取り |
-| `deleteFile(projectId, fileName)` | ファイル削除 |
-| `fileExists(projectId, fileName)` | 存在チェック |
-| `deleteProject(projectId)` | プロジェクトディレクトリごと削除 |
-| `getStorageEstimate()` | ストレージ使用量の取得 |
-
-**ソース**: `packages/app/src/lib/opfs/index.ts`
+| initStorage() | ストレージルートの初期化 |
+| saveFile(projectId, fileName, blob) | ファイル書き込み |
+| readFile(projectId, fileName) | ファイル読み取り |
+| deleteFile(projectId, fileName) | ファイル削除 |
+| fileExists(projectId, fileName) | 存在チェック |
+| deleteProject(projectId) | プロジェクトディレクトリごと削除 |
+| getStorageEstimate() | ストレージ使用量の取得 |
 
 ### 高レベルストレージAPI
 
-| 関数 | 説明 |
+| 操作 | 説明 |
 |------|------|
-| `saveEditData(projectId, editData)` | タイムライン状態をJSONで保存 |
-| `loadEditData(projectId)` | タイムライン状態を読み込み |
-| `saveRecordingBlob(projectId, blob)` | 録画Blobを保存 |
-| `loadRecordingBlob(projectId)` | 録画Blobを読み込み |
-
-**ソース**: `packages/app/src/lib/storage/project-store.ts`
+| saveEditData(projectId, editData) | タイムライン状態をJSONで保存 |
+| loadEditData(projectId) | タイムライン状態を読み込み |
+| saveRecordingBlob(projectId, blob) | 録画Blobを保存 |
+| loadRecordingBlob(projectId) | 録画Blobを読み込み |
 
 ### EditDataフォーマット
 
-```typescript
-interface EditData {
-  projectId: string
-  timeline: Timeline           // トラック・クリップの完全な状態
-  overlays: OverlayData[]      // オーバーレイの状態
-  videoDuration?: number       // 映像の長さ
-  overlayCoordSpace?: 'ratio'  // 座標系の種別（マイグレーション用）
-}
-```
+| フィールド | 型 | 説明 |
+|-----------|-----|------|
+| projectId | 文字列 | プロジェクトID |
+| timeline | Timeline | トラック・クリップの完全な状態 |
+| overlays | Overlay[] | オーバーレイの状態 |
+| videoDuration | 数値 (任意) | 映像の長さ |
+| overlayCoordSpace | 文字列 (任意) | 座標系の種別（マイグレーション用） |
 
 ## 8.7 自動保存
 
 ### トリガー
 
-Command履歴の変更を監視して自動保存を実行する。
+コマンド履歴の変更を監視して自動保存を実行する。
 
-```typescript
-// 監視対象
-[historyLength, currentIndex, currentProject, videoId]
-```
+監視対象: 履歴の長さ、現在のインデックス、現在のプロジェクト、映像ID
 
 ### デバウンス
 
@@ -263,8 +232,8 @@ Command履歴の変更を監視して自動保存を実行する。
 
 | 条件 | 自動保存 |
 |------|---------|
-| 初回ロード中 (`isLoading`) | 無効 |
-| 映像未読込 (`!videoId`) | 無効 |
+| 初回ロード中 | 無効 |
+| 映像未読込 | 無効 |
 | ロード完了後500ms以内 | 無効 |
 | 上記以外 | 有効 |
 
@@ -273,15 +242,15 @@ Command履歴の変更を監視して自動保存を実行する。
 ```
 ユーザー操作
   ↓
-Command実行（execute/record/undo/redo）
+コマンド実行（execute/record/undo/redo）
   ↓
-useCommandStore更新（historyLength/currentIndex変化）
+コマンド履歴ストア更新
   ↓
-useEffect検知 → デバウンスタイマー起動（2秒）
+変更検知 → デバウンスタイマー起動（2秒）
   ↓
-saveEditData() → OPFS書き込み
+編集データをブラウザストレージに書き込み
   ↓
-💾 Auto-saved
+自動保存完了
 ```
 
 ## 8.8 ストア間の連携
@@ -289,48 +258,44 @@ saveEditData() → OPFS書き込み
 ### データフロー
 
 ```
-                  ┌─────────────────┐
-                  │  projectStore   │
-                  │  (プロジェクト)   │
-                  └────────┬────────┘
-                           │ selectProject()
+                  ┌──────────────────┐
+                  │ プロジェクトストア  │
+                  └────────┬─────────┘
+                           │ プロジェクト選択
                            ▼
-              ┌────────────────────────┐
-              │   OPFS → loadEditData  │
-              └────────────┬───────────┘
+              ┌──────────────────────────┐
+              │ ストレージ → 編集データ読込  │
+              └────────────┬─────────────┘
                            │ タイムライン復元
                            ▼
-                  ┌─────────────────┐
-                  │ timelineStore   │◄──── commandStore
-                  │ (タイムライン)    │      (undo/redo)
-                  └────────┬────────┘
+                  ┌──────────────────┐
+                  │タイムラインストア  │◄──── コマンド履歴ストア
+                  └────────┬─────────┘      (undo/redo)
                            │ 状態変更
                            ▼
-              ┌────────────────────────┐
-              │  auto-save → OPFS     │
-              └────────────────────────┘
+              ┌──────────────────────────┐
+              │ 自動保存 → ブラウザストレージ │
+              └──────────────────────────┘
 ```
 
 ### プロジェクト読み込みフロー
 
 ```
-1. selectProject(id) → screen = 'editor'
-2. loadEditData(id) → EditData取得
-3. loadRecordingBlob(id) → WebM Blob取得
-4. videoManager.loadVideo(id, blob) → <video>要素生成
-5. timelineStore: トラック・クリップ状態を復元
-6. overlays: オーバーレイ状態を復元
-7. commandStore.clear() → 履歴をリセット
-8. autoSaveReady = true（500ms後）
+1. プロジェクト選択 → 画面をエディタに切り替え
+2. 編集データ読み込み → EditData取得
+3. 録画データ読み込み → 映像Blob取得
+4. 映像要素を生成・読み込み
+5. タイムラインストア: トラック・クリップ状態を復元
+6. オーバーレイ: オーバーレイ状態を復元
+7. コマンド履歴: 履歴をリセット
+8. 自動保存を有効化（500ms後）
 ```
 
 ### プロジェクト終了フロー
 
 ```
-1. closeProject()
-2. timelineStore.resetTimeline()
-3. commandStore.clear()
-4. screen = 'project-list'
+1. プロジェクトを閉じる
+2. タイムラインストア: 状態をリセット
+3. コマンド履歴: 履歴をクリア
+4. 画面をプロジェクト一覧に切り替え
 ```
-
-**ソース**: `packages/app/src/App.tsx`
