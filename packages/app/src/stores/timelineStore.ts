@@ -11,6 +11,7 @@ interface TimelineState {
   // Actions
   setCurrentTime: (time: number) => void
   setIsPlaying: (playing: boolean) => void
+  togglePlaying: () => void
   setZoom: (zoom: number) => void
   selectClip: (clipId: string | null) => void
 
@@ -42,6 +43,7 @@ export const useTimelineStore = create<TimelineState>((set, get) => ({
 
   setCurrentTime: (time) => set({ currentTime: time }),
   setIsPlaying: (playing) => set({ isPlaying: playing }),
+  togglePlaying: () => set({ isPlaying: !get().isPlaying }),
   setZoom: (zoom) => set({ zoom: Math.max(10, Math.min(200, zoom)) }),
   selectClip: (clipId) => set({ selectedClipId: clipId }),
 
