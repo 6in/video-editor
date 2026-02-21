@@ -11,13 +11,21 @@ export class CommandHistory {
 
   execute(command: Command): void {
     command.execute()
-    
+    this.push(command)
+  }
+
+  /** Add command to history without executing (state already applied) */
+  record(command: Command): void {
+    this.push(command)
+  }
+
+  private push(command: Command): void {
     if (this.currentIndex < this.history.length - 1) {
       this.history = this.history.slice(0, this.currentIndex + 1)
     }
-    
+
     this.history.push(command)
-    
+
     if (this.history.length > this.maxHistory) {
       this.history.shift()
     } else {
