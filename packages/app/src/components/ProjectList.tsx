@@ -132,20 +132,18 @@ export function ProjectList() {
             {projects.map((project) => (
               <div
                 key={project.id}
-                className="bg-gray-800 rounded-lg p-4 flex items-center hover:bg-gray-750 transition-colors"
+                onClick={() => selectProject(project.id)}
+                className="bg-gray-800 rounded-lg p-4 flex items-center hover:bg-gray-700 transition-colors cursor-pointer"
               >
-                <button
-                  onClick={() => selectProject(project.id)}
-                  className="text-lg font-medium text-white hover:text-blue-400"
-                >
+                <span className="text-lg font-medium text-white">
                   {project.name}
-                </button>
+                </span>
                 <div className="flex-1" />
                 <span className="text-sm text-gray-400 ml-4">
                   {formatDate(project.updatedAt)}
                 </span>
                 <button
-                  onClick={() => handleDelete(project.id)}
+                  onClick={(e) => { e.stopPropagation(); handleDelete(project.id) }}
                   disabled={deletingId === project.id}
                   className="ml-4 p-2 text-gray-400 hover:text-red-500 transition-colors"
                 >

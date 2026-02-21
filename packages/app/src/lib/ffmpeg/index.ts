@@ -34,7 +34,7 @@ export async function loadFFmpeg(options: FFmpegLoadOptions = {}): Promise<FFmpe
       options.onProgress?.(Math.round(progress * 100))
     })
 
-    const baseURL = '/ffmpeg'
+    const baseURL = `${import.meta.env.BASE_URL}ffmpeg`
     
     console.log('[FFmpeg] Loading core from:', `${baseURL}/ffmpeg-core.js`)
     console.log('[FFmpeg] Loading wasm from:', `${baseURL}/ffmpeg-core.wasm`)

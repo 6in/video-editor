@@ -22,6 +22,7 @@ function crossOriginIsolation(): Plugin {
 }
 
 export default defineConfig({
+  base: '/movie-editor/',
   plugins: [react(), crossOriginIsolation()],
   resolve: {
     alias: {
