@@ -863,40 +863,44 @@ useEffect(() => {
           動画追加
         </button>
         
-        {/* Audio Device Selection */}
-        <div className="flex items-center gap-2">
-          <Mic className="w-4 h-4 text-gray-400" />
-          <select
-            value={selectedAudioDeviceId}
-            onChange={(e) => setSelectedAudioDeviceId(e.target.value)}
-            className="bg-gray-700 text-gray-300 text-sm px-2 py-1 rounded border border-gray-600 focus:border-blue-500 outline-none"
-          >
-            <option value="">音声なし</option>
-            {audioDevices.map((device) => (
-              <option key={device.deviceId} value={device.deviceId}>
-                {device.label}
-              </option>
-            ))}
-          </select>
-        </div>
-        
-        {/* Recording Button */}
-        {isRecording ? (
-          <button
-            onClick={handleStopRecording}
-            className="flex items-center gap-2 px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded text-sm animate-pulse"
-          >
-            <Circle className="w-4 h-4 fill-current" />
-            {formatRecordTime(recordingTime)}
-          </button>
-        ) : (
-          <button
-            onClick={handleStartRecording}
-            className="flex items-center gap-2 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm"
-          >
-            <Circle className="w-4 h-4" />
-            録画
-          </button>
+        {!videoId && (
+          <>
+            {/* Audio Device Selection */}
+            <div className="flex items-center gap-2">
+              <Mic className="w-4 h-4 text-gray-400" />
+              <select
+                value={selectedAudioDeviceId}
+                onChange={(e) => setSelectedAudioDeviceId(e.target.value)}
+                className="bg-gray-700 text-gray-300 text-sm px-2 py-1 rounded border border-gray-600 focus:border-blue-500 outline-none"
+              >
+                <option value="">音声なし</option>
+                {audioDevices.map((device) => (
+                  <option key={device.deviceId} value={device.deviceId}>
+                    {device.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Recording Button */}
+            {isRecording ? (
+              <button
+                onClick={handleStopRecording}
+                className="flex items-center gap-2 px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded text-sm animate-pulse"
+              >
+                <Circle className="w-4 h-4 fill-current" />
+                {formatRecordTime(recordingTime)}
+              </button>
+            ) : (
+              <button
+                onClick={handleStartRecording}
+                className="flex items-center gap-2 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm"
+              >
+                <Circle className="w-4 h-4" />
+                録画
+              </button>
+            )}
+          </>
         )}
       </header>
 
