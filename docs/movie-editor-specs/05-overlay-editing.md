@@ -124,27 +124,106 @@
   余白   映像   余白              余白/映像/余白
 ```
 
-### 変換フロー
+### 変換の数式
+
+#### 表示領域の算出
+
+映像のアスペクト比を維持しつつ、キャンバスに収まる最大領域を計算する。
+
+```
+videoAspect = videoWidth / videoHeight
+canvasAspect = canvasWidth / canvasHeight
+
+if videoAspect > canvasAspect:
+  # 横幅基準（レターボックス）
+  displayWidth = canvasWidth
+  displayHeight = canvasWidth / videoAspect
+  offsetX = 0
+  offsetY = (canvasHeight - displayHeight) / 2
+else:
+  # 高さ基準（ピラーボックス）
+  displayHeight = canvasHeight
+  displayWidth = canvasHeight * videoAspect
+  offsetX = (canvasWidth - displayWidth) / 2
+  offsetY = 0
+```
+
+#### 比率 → ディスプレイ変換
+
+```
+displayX = offsetX + ratioX * displayWidth
+displayY = offsetY + ratioY * displayHeight
+displayW = ratioW * displayWidth
+displayH = ratioH * displayHeight
+```
+
+#### ディスプレイ → 比率変換（逆変換）
+
+```
+ratioX = (displayX - offsetX) / displayWidth
+ratioY = (displayY - offsetY) / displayHeight
+```
+
+### 変換フロー（例）
 
 ```
 Overlay {x: 0.2, y: 0.3}
          │
-         ▼  表示領域を算出 (canvasW, canvasH, videoW, videoH)
-DisplayArea {x: 50, y: 0, width: 540, height: 360}
+         ▼  表示領域を算出 (canvasW=640, canvasH=360, videoW=1920, videoH=1080)
+DisplayArea {offsetX: 0, offsetY: 0, width: 640, height: 360}
          │
          ▼  比率 → ディスプレイ変換
-DisplayPixel {x: 158, y: 108}
+DisplayPixel {x: 128, y: 108}
 ```
 
 **逆変換（マウス操作 → 座標保存時）**:
 ```
 マウスイベント {clientX: 200, clientY: 150}
          │
+         ▼  キャンバス座標に変換（getBoundingClientRect使用）
+CanvasPixel {x: 200, y: 150}
+         │
          ▼  ディスプレイ → 比率変換
-Ratio {x: 0.278, y: 0.417}
+Ratio {x: 0.3125, y: 0.417}
 ```
 
-## 5.6 オーバーレイの削除
+## 5.6 境界条件とバリデーション
+
+### 移動時の境界
+
+- オーバーレイは画面外への一部はみ出しを**許容する**（x, y: -0.5〜1.5）
+- 完全に画面外に移動することは防止しない（ユーザーの意図を尊重）
+
+### リサイズ時の制約
+
+| 制約 | 値 | 説明 |
+|------|-----|------|
+| 最小幅 | 0.02 | 映像幅の2%未満にはリサイズできない |
+| 最小高さ | 0.02 | 映像高さの2%未満にはリサイズできない |
+| 最大幅 | 2.0 | 映像幅の200%まで |
+| 最大高さ | 2.0 | 映像高さの200%まで |
+
+### テキスト入力のバリデーション
+
+- 空文字列の場合、デフォルトテキスト（例: 「テキスト」）を維持
+- 改行は許容する（複数行テキスト対応）
+- テキスト長の上限は設けない（表示領域からはみ出すのはユーザー責任）
+
+## 5.7 選択の優先度
+
+複数のオーバーレイが重なっている場合のクリック判定：
+
+1. **現在時刻に表示されているオーバーレイ**のみを候補とする
+2. 候補内で**最前面（配列の末尾）のオーバーレイ**が選択される
+3. 既に選択中のオーバーレイ上でクリックした場合、選択状態を維持
+
+### ヒットテスト
+
+- クリック座標がオーバーレイの矩形範囲内かを判定
+- 矢印の場合: 始点・終点の各ハンドルから一定距離（参考値: 12px）以内かを判定
+- リサイズハンドル（参考値: 8×8px）が優先される
+
+## 5.8 オーバーレイの削除
 
 1. オーバーレイを選択
 2. `Delete` / `Backspace` キーを押す

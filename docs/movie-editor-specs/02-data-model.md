@@ -223,7 +223,53 @@ Overlay (空間情報)          Clip (時間情報)
 - **比率→ディスプレイ**: 比率座標をディスプレイピクセルに変換
 - **ディスプレイ→比率**: ディスプレイピクセルを比率座標に逆変換（マウス操作時）
 
-## 2.7 エンティティ関連図
+## 2.7 バリデーションルール
+
+### 数値フィールドの制約
+
+| フィールド | 最小値 | 最大値 | デフォルト | 備考 |
+|-----------|-------|-------|-----------|------|
+| Clip.startTime | 0 | - | 0 | 負の値は不可 |
+| Clip.duration | 0.5 | - | - | トリムでも0.5秒未満にはならない |
+| Overlay.x | -0.5 | 1.5 | - | 画面外への一部はみ出しを許容 |
+| Overlay.y | -0.5 | 1.5 | - | 画面外への一部はみ出しを許容 |
+| Overlay.width | 0.02 | 2.0 | - | 極小サイズを防止 |
+| Overlay.height | 0.02 | 2.0 | - | 極小サイズを防止 |
+| ClipProperties.fontSize | 0.01 | 0.2 | 0.04 | 映像幅比率 |
+| ClipProperties.arrowWidth | 0.001 | 0.02 | 0.005 | 映像幅比率 |
+| ClipProperties.strokeWidth | 0.001 | 0.02 | 0.005 | 映像幅比率 |
+| ClipProperties.borderRadius | 0 | 0.5 | 0 | 比率 |
+| Timeline.fps | 1 | 60 | 30 | フレームレート |
+| Timeline.zoom | 10 | 200 | 50 | パーセント |
+| CutRegion.start | 0 | duration | - | end未満であること |
+| CutRegion.end | 0 | duration | - | startより大きいこと |
+
+### トラックの初期状態
+
+| フィールド | デフォルト |
+|-----------|-----------|
+| muted | false |
+| visible | true |
+
+### データ整合性ルール
+
+| ルール | 説明 |
+|-------|------|
+| Overlay-Clip 対応 | 各Overlayには必ず1つのClip（`sourceFileId === overlay.id`）が存在すること |
+| Video/Audioクリップの紐付け | Video/AudioクリップのsourceFileIdは録画データのIDを参照すること |
+| CutRegion非重複 | 同一トラック内のCutRegionは互いに重ならないこと |
+| sourceOffsetの用途 | ソース素材内の開始位置。単一録画の場合は常に0 |
+| waveformPeaksの生成 | Audioクリップ作成時に録画Blobから自動生成。遅延生成はしない |
+
+### フィールド任意性の明確化
+
+| フィールド | 条件 |
+|-----------|------|
+| MediaFileInfo.width/height | type=videoの場合は必須、type=audioの場合はなし |
+| Clip.properties | video/audioクリップでは省略可。overlay/cutクリップでは種別に応じたプロパティが必要 |
+| EditData.overlayCoordSpace | 常に`ratio`。旧データからのマイグレーション判定に使用 |
+
+## 2.8 エンティティ関連図
 
 ```
 Project (1)
