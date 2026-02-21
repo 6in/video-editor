@@ -36,6 +36,14 @@ const MIN_TIMELINE_HEIGHT = 150
 const MAX_TIMELINE_HEIGHT = 500
 const DEFAULT_TIMELINE_HEIGHT = 420
 
+const TRACK_ORDER: Record<string, number> = { cut: 0, video: 1, audio: 2, overlay: 3 }
+
+function formatTime(seconds: number) {
+  const m = Math.floor(seconds / 60)
+  const s = Math.floor(seconds % 60)
+  return `${m}:${String(s).padStart(2, '0')}`
+}
+
 function Editor() {
   const { currentProject, closeProject, deleteProject } = useProjectStore()
   const { showAlert, dialogProps } = useDialog()
@@ -46,6 +54,7 @@ function Editor() {
     selectedClipId,
     setCurrentTime, 
     setIsPlaying,
+    togglePlaying,
     selectClip,
     addTrack,
     addClip,
@@ -85,10 +94,8 @@ function Editor() {
   const [recorder] = useState(() => new Recorder({
     onStateChange: (state) => {
       if (state === 'recording') {
-        console.log('🎙️ Recording started')
         setIsRecordingPreparing(false)
       } else {
-        console.log('🛑 Recording stopped')
         setRecordingStream(null)
         setRecordingTime(0)
       }
@@ -113,17 +120,24 @@ function Editor() {
 
   useEffect(() => {
     if (!previewContainerEl) return
+    let rafId = 0
     const observer = new ResizeObserver((entries) => {
-      const entry = entries[0]
-      if (entry) {
-        setContainerSize({
-          width: Math.floor(entry.contentRect.width),
-          height: Math.floor(entry.contentRect.height),
-        })
-      }
+      cancelAnimationFrame(rafId)
+      rafId = requestAnimationFrame(() => {
+        const entry = entries[0]
+        if (entry) {
+          setContainerSize({
+            width: Math.floor(entry.contentRect.width),
+            height: Math.floor(entry.contentRect.height),
+          })
+        }
+      })
     })
     observer.observe(previewContainerEl)
-    return () => observer.disconnect()
+    return () => {
+      cancelAnimationFrame(rafId)
+      observer.disconnect()
+    }
   }, [previewContainerEl])
 
   const aspectRatio = nativeVideoWidth / nativeVideoHeight
@@ -145,18 +159,6 @@ function Editor() {
     try {
       const editData = await loadEditData(currentProject.id)
       
-      // Debug: Save loaded data to localStorage for comparison
-      localStorage.setItem('loadData', JSON.stringify(editData, null, 2))
-      console.log('📂 Loaded data saved to localStorage as "loadData"')
-      
-      console.log('📂 Loaded editData:', {
-        projectId: editData.projectId,
-        numberOfTracks: editData.timeline.tracks.length,
-        numberOfOverlays: editData.overlays.length,
-        videoDuration: editData.videoDuration,
-        timelineDuration: editData.timeline.totalDuration
-      })
-      
       // Overlay restoration is deferred until after video loads (for coordinate migration)
       let pendingOverlays = editData.overlays as Overlay[] | null
       if (!pendingOverlays || pendingOverlays.length === 0) {
@@ -164,11 +166,9 @@ function Editor() {
       }
       
       if (editData.timeline.tracks.length > 0) {
-        console.log('🎵 Restoring timeline tracks:', editData.timeline.tracks.length)
         
         // First, add all tracks
         editData.timeline.tracks.forEach(track => {
-          console.log(`📍 Adding track: ${track.name} (${track.type}) with ${track.clips.length} clips`)
           addTrack({
             type: track.type,
             name: track.name,
@@ -186,14 +186,6 @@ function Editor() {
             const currentTrack = currentTracks.find(t => t.name === originalTrack.name)
             if (currentTrack) {
               originalTrack.clips.forEach(clip => {
-                console.log('🎬 Re-adding clip:', { 
-                  id: clip.id,
-                  trackId: currentTrack.id,
-                  type: clip.type, 
-                  startTime: clip.startTime, 
-                  duration: clip.duration, 
-                  sourceFileId: clip.sourceFileId
-                })
                 
                 // Add clip with the current track's ID
                 addClip(currentTrack.id, {
@@ -213,24 +205,11 @@ function Editor() {
           // Migration: add Cut track if missing
           const tracksAfterClips = getTracks()
           if (!tracksAfterClips.some(t => t.type === 'cut')) {
-            console.log('🔄 Migrating: adding Cut track')
             addTrack({ type: 'cut', name: 'Cut', muted: false, visible: true, clips: [] })
           }
 
-          // Final check
-          const finalTracks = getTracks()
-          console.log('🎯 Final check - all tracks in store:', {
-            totalTracks: finalTracks.length,
-            totalClips: finalTracks.reduce((sum, t) => sum + t.clips.length, 0),
-            tracks: finalTracks.map(t => ({ 
-              name: t.name, 
-              clipCount: t.clips.length, 
-              clips: t.clips.map(c => ({ id: c.id, startTime: c.startTime }))
-            }))
-          })
         }, 100)
       } else {
-        console.log('🆕 Creating default tracks...')
         addTrack({ type: 'cut', name: 'Cut', muted: false, visible: true, clips: [] })
         addTrack({ type: 'video', name: 'Video', muted: false, visible: true, clips: [] })
         addTrack({ type: 'audio', name: 'Audio', muted: false, visible: true, clips: [] })
@@ -243,13 +222,11 @@ function Editor() {
       const blob = await loadRecordingBlob(currentProject.id)
       if (blob) {
         const id = `project-${currentProject.id}-recording`
-        console.log('📹 Loading recording blob into video:', { blobSize: blob.size })
         await videoManager.loadVideo(id, blob)
         const loadedVideo = videoManager.getVideo(id)
         if (loadedVideo) {
           setNativeVideoWidth(loadedVideo.videoWidth)
           setNativeVideoHeight(loadedVideo.videoHeight)
-          console.log('📐 Native video size:', loadedVideo.videoWidth, 'x', loadedVideo.videoHeight)
 
           // Migrate old overlays to ratio coordinate space
           if (pendingOverlays && editData.overlayCoordSpace !== 'ratio') {
@@ -297,19 +274,16 @@ function Editor() {
                 },
               })) as Overlay[]
             }
-            console.log('🔄 Migrated overlays to ratio coordinate space')
           }
         }
 
         // Restore overlays (migrated or as-is)
         if (pendingOverlays) {
           setOverlays(pendingOverlays)
-          console.log('🎨 Restored overlays:', pendingOverlays.length)
         }
 
         setVideoId(id)
         setRecording({ blob, duration: editData.videoDuration || 0 })
-        console.log('✅ Video and recording restored')
 
         // Migration: add audio clip if audio track has no clips
         const finalTracks2 = getTracks()
@@ -318,12 +292,10 @@ function Editor() {
           const videoTrack = finalTracks2.find(t => t.type === 'video')
           const videoClip = videoTrack?.clips[0]
           if (videoClip) {
-            console.log('🔄 Migrating: adding audio clip with waveform')
             let waveformPeaks: number[] = []
             try {
               waveformPeaks = await extractWaveformPeaks(blob)
             } catch (err) {
-              console.warn('⚠️ Waveform extraction failed during migration:', err)
             }
             addClip(audioTrack.id, {
               trackId: audioTrack.id,
@@ -341,9 +313,7 @@ function Editor() {
         // No video - restore overlays as-is (they'll be in display space = video space since defaults match)
         if (pendingOverlays) {
           setOverlays(pendingOverlays)
-          console.log('🎨 Restored overlays (no video):', pendingOverlays.length)
         }
-        console.log('⚠️ No recording blob found for this project')
       }
     } catch (error) {
       console.error('Failed to load project data:', error)
@@ -354,39 +324,15 @@ function Editor() {
   }, [currentProject, addTrack, addClip, resetTimeline, commandClear])
 
 useEffect(() => {
-    console.log('🎤 Loading audio devices...')
     Recorder.getAudioDevices().then(devices => {
-      console.log('🎤 Available audio devices:', devices.length)
       setAudioDevices(devices)
     })
   }, [])
 
   useEffect(() => {
-    console.log('🏗️ Editor component mounted, loading project data...')
     loadProjectData()
   }, [loadProjectData])
 
-  useEffect(() => {
-    const tracks = getTracks()
-    console.log('🎭 Timeline state update - Current tracks in Zustand:', {
-      totalTracks: tracks.length,
-      videoTracks: tracks.filter(t => t.type === 'video'),
-      tracksWithClips: tracks.map(t => ({ name: t.name, clipCount: t.clips.length }))
-    })
-  }, [timeline.tracks, getTracks])
-
-  useEffect(() => {
-    if (!currentProject) return
-    console.log('🗂️ Loading OPFS recording for project:', currentProject.id)
-    
-    loadRecordingBlob(currentProject.id).then(blob => {
-      if (blob) {
-        console.log('📹 Found existing recording blob:', { size: blob.size, type: blob.type })
-      } else {
-        console.log('📹 No existing recording found')
-      }
-    })
-  }, [currentProject])
 
   // Enable auto-save once initial load settles
   useEffect(() => {
@@ -420,7 +366,6 @@ useEffect(() => {
           videoDuration: recording?.duration,
           overlayCoordSpace: 'ratio' as const,
         })
-        console.log('💾 Auto-saved')
       } catch (err) {
         console.error('❌ Auto-save failed:', err)
       }
@@ -529,30 +474,10 @@ useEffect(() => {
   const handleSave = async () => {
     if (!currentProject) return
     
-    console.log('🎬 handleSave started for project:', currentProject.id)
     setIsSaving(true)
     try {
       // Get current timeline data first
       const currentTimeline = getTracks()
-      console.log('💾 Getting current timeline before save:', {
-        totalTracks: currentTimeline.length,
-        videoTracks: currentTimeline.filter(t => t.type === 'video'),
-        totalClips: currentTimeline.reduce((sum, t) => sum + t.clips.length, 0),
-        clipsWithId: currentTimeline.map(t => ({
-          name: t.name,
-          clipCount: t.clips.length,
-          clips: t.clips.map(c => ({ 
-            id: c.id, 
-            trackId: c.trackId, 
-            type: c.type, 
-            startTime: c.startTime, 
-            duration: c.duration, 
-            sourceFileId: c.sourceFileId,
-            cutRegions: c.cutRegions,
-            properties: c.properties 
-          }))
-        }))
-      })
       
       const overlayData: OverlayData[] = overlays.map(o => ({
         id: o.id,
@@ -576,42 +501,9 @@ useEffect(() => {
         overlayCoordSpace: 'ratio' as const,
       }
       
-      console.log('💾 About to save editData:', {
-        projectId: editData.projectId,
-        numberOfTracks: editData.timeline.tracks.length,
-        trackDetails: editData.timeline.tracks.map(t => ({
-          name: t.name,
-          type: t.type,
-          clipCount: t.clips.length,
-          clips: t.clips.map(c => ({ id: c.id, type: c.type, startTime: c.startTime }))
-        })),
-        numberOfOverlays: editData.overlays.length,
-        videoDuration: editData.videoDuration
-      })
       
       await saveEditData(currentProject.id, editData)
-      console.log('✅ saveEditData completed')
-      
-      // Debug: Save to localStorage for comparison
-      try {
-        const saveDataStr = JSON.stringify(editData, (key, value) => {
-          if (typeof value === 'object' && value !== null) {
-            if (value.constructor === Object || Array.isArray(value)) {
-              return value
-            }
-            return '[Object]'
-          }
-          return value
-        }, 2)
-        localStorage.setItem('saveData', saveDataStr)
-        console.log('💾 Saved data to localStorage as "saveData"', {
-          size: saveDataStr.length,
-          preview: saveDataStr.substring(0, 200) + '...'
-        })
-      } catch (e) {
-        console.error('❌ Failed to save to localStorage:', e)
-      }
-      
+
       if (recording?.blob) {
         await saveRecordingBlob(currentProject.id, recording.blob)
       }
@@ -637,12 +529,11 @@ useEffect(() => {
   }
 
   const handleTogglePlay = () => {
-    setIsPlaying(!isPlaying)
+    togglePlaying()
   }
 
   const handleStartRecording = async () => {
     try {
-      console.log('🎙️ Starting recording with audio device:', selectedAudioDeviceId)
       setIsRecordingPreparing(true)
 
       // Recorderがすべての処理を行う（画面共有と音声の取得）
@@ -667,23 +558,15 @@ useEffect(() => {
   const handleStopRecording = async () => {
     if (!currentProject) return
     
-    console.log('🎬 handleStopRecording started')
     
     try {
       const result = await recorder.stop()
-      console.log('📹 Recording stopped:', {
-        blobSize: result.blob.size,
-        duration: result.duration,
-        mimeType: result.blob.type
-      })
       
       setRecording(result)
       
       const id = `project-${currentProject.id}-recording`
-      console.log('🔧 Loading video with ID:', id)
       
       await videoManager.loadVideo(id, result.blob)
-      console.log('✅ Video loaded successfully')
 
       // Delay setting videoId to let the video element fully prepare for rendering
       await new Promise(resolve => setTimeout(resolve, 300))
@@ -693,27 +576,16 @@ useEffect(() => {
       if (video) {
         setNativeVideoWidth(video.videoWidth)
         setNativeVideoHeight(video.videoHeight)
-        console.log('📐 Native video size:', video.videoWidth, 'x', video.videoHeight)
       }
 
       setVideoId(id)
-      console.log('📼 Video ID set:', id)
 
       // Check loaded video
-      console.log('🎥 Video element:', {
-        src: video?.src,
-        duration: video?.duration,
-        videoWidth: video?.videoWidth,
-        videoHeight: video?.videoHeight,
-        readyState: video?.readyState
-      })
       
       const tracks = getTracks()
-      console.log('🎵 Available tracks:', tracks.map(t => ({ id: t.id, type: t.type, name: t.name })))
       
       const videoTrack = tracks.find(t => t.type === 'video')
       if (videoTrack) {
-        console.log('🎬 Adding clip to video track:', videoTrack.name)
         addClip(videoTrack.id, {
           trackId: videoTrack.id,
           type: 'video',
@@ -724,9 +596,6 @@ useEffect(() => {
           cutRegions: [],
           properties: {},
         })
-        console.log('✅ Clip added to timeline')
-      } else {
-        console.warn('⚠️ No video track found!')
       }
 
       // Auto-create audio clip with waveform
@@ -735,9 +604,7 @@ useEffect(() => {
         let waveformPeaks: number[] = []
         try {
           waveformPeaks = await extractWaveformPeaks(result.blob)
-          console.log('🎵 Waveform extracted:', waveformPeaks.length, 'peaks')
         } catch (err) {
-          console.warn('⚠️ Waveform extraction failed:', err)
         }
         addClip(audioTrack.id, {
           trackId: audioTrack.id,
@@ -749,7 +616,6 @@ useEffect(() => {
           cutRegions: [],
           properties: { waveformPeaks },
         })
-        console.log('✅ Audio clip added to timeline')
       }
 
       commandClear()
@@ -800,7 +666,7 @@ useEffect(() => {
       switch (e.code) {
         case 'Space':
           e.preventDefault()
-          setIsPlaying(!isPlaying)
+          togglePlaying()
           break
         case 'Delete':
         case 'Backspace':
@@ -821,18 +687,18 @@ useEffect(() => {
           break
         case 'ArrowLeft':
           e.preventDefault()
-          setCurrentTime(Math.max(0, currentTime - 1/fps))
+          { const t = useTimelineStore.getState().currentTime; setCurrentTime(Math.max(0, t - 1/fps)) }
           break
         case 'ArrowRight':
           e.preventDefault()
-          setCurrentTime(currentTime + 1/fps)
+          { const t = useTimelineStore.getState().currentTime; setCurrentTime(t + 1/fps) }
           break
       }
     }
     
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [selectedId, fps, isPlaying, currentTime])
+  }, [selectedId, fps])
 
   // Filter overlays by currentTime: only show overlays whose timeline clip is active
   const visibleOverlays = useMemo(() => {
@@ -848,6 +714,11 @@ useEffect(() => {
     }
     return overlays.filter(o => activeOverlayIds.has(o.id))
   }, [overlays, currentTime, getTracks])
+
+  const selectedOverlay = useMemo(
+    () => selectedId ? overlays.find(o => o.id === selectedId) ?? null : null,
+    [overlays, selectedId]
+  )
 
   // Compute overlay timings for export (maps each overlay to its clip's time range)
   const overlayTimings = useMemo((): OverlayTiming[] => {
@@ -907,53 +778,36 @@ useEffect(() => {
     }
   }
 
-  const formatTime = (seconds: number) => {
-    const m = Math.floor(seconds / 60)
-    const s = Math.floor(seconds % 60)
-    return `${m}:${String(s).padStart(2, '0')}`
-  }
-
   // Sort tracks: cut first, then video, audio, overlay
-  const trackOrder: Record<string, number> = { cut: 0, video: 1, audio: 2, overlay: 3 }
-  const timelineTracks: Track[] = [...timeline.tracks]
-    .sort((a, b) => (trackOrder[a.type] ?? 9) - (trackOrder[b.type] ?? 9))
-    .map(track => ({
-      id: track.id,
-      type: track.type,
-      name: track.name,
-      muted: track.muted,
-      visible: track.visible,
-      clips: track.clips.map(clip => ({
-        id: clip.id,
-        trackId: clip.trackId,
-        type: clip.type,
-        startTime: clip.startTime,
-        duration: clip.duration,
-        sourceOffset: clip.sourceOffset,
-        sourceFileId: clip.sourceFileId,
-        properties: clip.properties,
-      })) as ClipData[],
-    }))
-
-  console.log('🎬 Timeline tracks for Timeline component:', {
-    totalTracks: timelineTracks.length,
-    videoTracks: timelineTracks.filter(t => t.type === 'video'),
-    totalClips: timelineTracks.reduce((sum, t) => sum + t.clips.length, 0),
-    clipsByType: timelineTracks.map(t => ({ 
-      name: t.name, 
-      clipCount: t.clips.length,
-      clips: t.clips.map(c => ({ id: c.id, type: c.type, startTime: c.startTime, duration: c.duration }))
-    }))
-  })
-
-  const clipDurations = timeline.tracks.flatMap((t: { clips: { startTime: number; duration: number }[] }) => 
-    t.clips.map((c: { startTime: number; duration: number }) => c.startTime + c.duration)
+  const timelineTracks: Track[] = useMemo(() =>
+    [...timeline.tracks]
+      .sort((a, b) => (TRACK_ORDER[a.type] ?? 9) - (TRACK_ORDER[b.type] ?? 9))
+      .map(track => ({
+        id: track.id,
+        type: track.type,
+        name: track.name,
+        muted: track.muted,
+        visible: track.visible,
+        clips: track.clips.map(clip => ({
+          id: clip.id,
+          trackId: clip.trackId,
+          type: clip.type,
+          startTime: clip.startTime,
+          duration: clip.duration,
+          sourceOffset: clip.sourceOffset,
+          sourceFileId: clip.sourceFileId,
+          properties: clip.properties,
+        })) as ClipData[],
+      })),
+    [timeline.tracks]
   )
-  const duration = Math.max(
-    timeline.totalDuration,
-    recording?.duration || 0,
-    ...clipDurations
-  )
+
+  const duration = useMemo(() => {
+    const clipEnds = timeline.tracks.flatMap(t =>
+      t.clips.map(c => c.startTime + c.duration)
+    )
+    return Math.max(timeline.totalDuration, recording?.duration || 0, ...clipEnds)
+  }, [timeline.tracks, timeline.totalDuration, recording?.duration])
 
   if (isLoading) {
     return (
@@ -1049,7 +903,6 @@ useEffect(() => {
                 <div className="relative" style={{ width, height }}>
                   {videoId ? (
                     <>
-                      {console.log('🎬 Rendering CanvasPreview with videoId:', videoId)}
                       <CanvasPreview
                         videoId={videoId}
                         currentTime={currentTime}
@@ -1057,12 +910,8 @@ useEffect(() => {
                         width={width}
                         height={height}
                         cutRegions={cutRegions}
-                        onTimeUpdate={(time) => {
-                          console.log('⏰ Time update:', time)
-                          setCurrentTime(time)
-                        }}
+                        onTimeUpdate={setCurrentTime}
                         onEnded={() => {
-                          console.log('🏁 Video ended')
                           setCurrentTime(0)
                           setIsPlaying(false)
                         }}
@@ -1121,9 +970,9 @@ useEffect(() => {
               </div>
             )
           })()}
-          {selectedId && overlays.find(o => o.id === selectedId) && (
+          {selectedOverlay && (
             <PropertyEditor
-              overlay={overlays.find(o => o.id === selectedId)!}
+              overlay={selectedOverlay}
               onUpdate={handleOverlayUpdate}
               onCommit={handlePropertyCommit}
             />
@@ -1150,21 +999,6 @@ useEffect(() => {
               className="w-10 h-10 flex items-center justify-center hover:bg-white/10 rounded text-white"
               title="再生/停止"
             >
-              <div onClick={(e) => {
-                console.log('🎮 Play button clicked in component:', isPlaying)
-                if (videoId) {
-                  const video = videoManager.getVideo(videoId)
-                  console.log('📹 Video state when clicking play:', {
-                    currentIsPlaying: isPlaying,
-                    videoId: videoId,
-                    videoCurrentTime: video?.currentTime,
-                    videoDuration: video?.duration,
-                    videoReadyState: video?.readyState,
-                    videoPaused: video?.paused,
-                    videoEnded: video?.ended
-                  })
-                }
-              }} style={{display: 'none'}} />
               {isPlaying ? <Pause className="w-6 h-6" /> : <Play className="w-6 h-6" />}
             </button>
             <button
