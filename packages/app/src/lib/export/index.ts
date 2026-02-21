@@ -330,6 +330,120 @@ async function writeArrowPNGs(
  * Text/rect use drawtext/drawbox filters.
  * Arrows use PNG overlay inputs with -filter_complex.
  */
+/** Build drawtext filter string for a text overlay */
+function buildDrawtextFilter(
+  overlay: Overlay, videoWidth: number, videoHeight: number, enableExpr: string,
+): string {
+  const p = overlay.properties
+  const text = (p.text || 'Text').replace(/'/g, "\\'").replace(/:/g, '\\:')
+  const fontSize = Math.round((p.fontSize || 0.04) * videoWidth)
+  const fontColor = cssColorToFFmpeg(p.fontColor || '#ffffff')
+  const cx = Math.round((overlay.x + overlay.width / 2) * videoWidth)
+  const cy = Math.round((overlay.y + overlay.height / 2) * videoHeight)
+
+  let borderParams = ''
+  if (p.textStrokeColor && p.textStrokeWidth) {
+    const borderW = Math.max(1, Math.round(p.textStrokeWidth * videoWidth / 2))
+    const borderColor = cssColorToFFmpeg(p.textStrokeColor)
+    borderParams = `:borderw=${borderW}:bordercolor=${borderColor}`
+  }
+
+  return `drawtext=fontfile=font.ttf:text='${text}':fontsize=${fontSize}:fontcolor=${fontColor}${borderParams}:x=${cx}-text_w/2:y=${cy}-text_h/2:${enableExpr}`
+}
+
+/** Build drawbox filter strings for a rect overlay (fill + stroke) */
+function buildDrawboxFilters(
+  overlay: Overlay, videoWidth: number, videoHeight: number, enableExpr: string,
+): string[] {
+  const p = overlay.properties
+  const x = Math.round(overlay.x * videoWidth)
+  const y = Math.round(overlay.y * videoHeight)
+  const w = Math.round(overlay.width * videoWidth)
+  const h = Math.round(overlay.height * videoHeight)
+  const strokeColor = cssColorToFFmpeg(p.strokeColor || '#ffffff')
+  const strokeWidth = Math.round((p.strokeWidth || 0.005) * videoWidth)
+
+  const filters: string[] = []
+  if (p.fillColor) {
+    const ffFillColor = cssColorToFFmpeg(p.fillColor)
+    filters.push(`drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=${ffFillColor}:t=fill:${enableExpr}`)
+  }
+  filters.push(`drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=${strokeColor}:t=${strokeWidth}:${enableExpr}`)
+  return filters
+}
+
+/**
+ * Build filter chain that respects overlay array order.
+ * Interleaves drawtext/drawbox with arrow overlay inputs so z-order
+ * matches the overlays array (first = bottom, last = top).
+ */
+function buildOrderedFilterChain(
+  overlays: Overlay[],
+  arrowFiles: ArrowFile[],
+  videoWidth: number,
+  videoHeight: number,
+  getEnableExpr: (overlayId: string) => string | null,
+): { simpleFilters: string[]; parts: string[]; inputStream: string; hasArrows: boolean } {
+  const arrowInputMap = new Map<string, number>()
+  arrowFiles.forEach((af, i) => arrowInputMap.set(af.overlayId, i + 1))
+
+  // If no arrows, collect all simple filters (can use -vf)
+  if (arrowFiles.length === 0) {
+    const simpleFilters: string[] = []
+    for (const overlay of overlays) {
+      const enableExpr = getEnableExpr(overlay.id)
+      if (!enableExpr) continue
+
+      if (overlay.type === 'text') {
+        simpleFilters.push(buildDrawtextFilter(overlay, videoWidth, videoHeight, enableExpr))
+      } else if (overlay.type === 'rect') {
+        simpleFilters.push(...buildDrawboxFilters(overlay, videoWidth, videoHeight, enableExpr))
+      }
+    }
+    return { simpleFilters, parts: [], inputStream: '0:v', hasArrows: false }
+  }
+
+  // Has arrows → build filter_complex chain in array order
+  const parts: string[] = []
+  let currentStream = '0:v'
+  let streamIdx = 0
+  let simpleBuffer: string[] = []
+
+  const nextLabel = () => `z${streamIdx++}`
+
+  const flushSimple = () => {
+    if (simpleBuffer.length === 0) return
+    const label = nextLabel()
+    parts.push(`[${currentStream}]${simpleBuffer.join(',')}[${label}]`)
+    currentStream = label
+    simpleBuffer = []
+  }
+
+  for (const overlay of overlays) {
+    const enableExpr = getEnableExpr(overlay.id)
+    if (!enableExpr) continue
+
+    if (overlay.type === 'text') {
+      simpleBuffer.push(buildDrawtextFilter(overlay, videoWidth, videoHeight, enableExpr))
+    } else if (overlay.type === 'rect') {
+      simpleBuffer.push(...buildDrawboxFilters(overlay, videoWidth, videoHeight, enableExpr))
+    } else if (overlay.type === 'arrow') {
+      const inputIdx = arrowInputMap.get(overlay.id)
+      if (inputIdx === undefined) continue
+
+      flushSimple()
+      const label = nextLabel()
+      parts.push(`[${currentStream}][${inputIdx}:v]overlay=0:0:${enableExpr}[${label}]`)
+      currentStream = label
+    }
+  }
+
+  // Flush remaining simple filters
+  flushSimple()
+
+  return { simpleFilters: [], parts, inputStream: currentStream, hasArrows: true }
+}
+
 function buildFFmpegArgs(
   overlays: Overlay[],
   arrowFiles: ArrowFile[],
@@ -345,87 +459,29 @@ function buildFFmpegArgs(
     }
   }
 
-  // Build drawtext/drawbox filters for text and rect
-  const vfFilters: string[] = []
-  for (const overlay of overlays) {
-    if (overlay.type === 'text') {
-      const p = overlay.properties
-      const timing = timingMap.get(overlay.id)
-      const start = timing ? timing.startTime : 0
-      const end = timing ? timing.endTime : duration
-      const enableExpr = `enable='between(t,${start},${end})'`
-
-      const text = (p.text || 'Text').replace(/'/g, "\\'").replace(/:/g, '\\:')
-      const fontSize = Math.round((p.fontSize || 0.04) * videoWidth)
-      const fontColor = cssColorToFFmpeg(p.fontColor || '#ffffff')
-      const cx = Math.round((overlay.x + overlay.width / 2) * videoWidth)
-      const cy = Math.round((overlay.y + overlay.height / 2) * videoHeight)
-
-      let borderParams = ''
-      if (p.textStrokeColor && p.textStrokeWidth) {
-        const borderW = Math.max(1, Math.round(p.textStrokeWidth * videoWidth))
-        const borderColor = cssColorToFFmpeg(p.textStrokeColor)
-        borderParams = `:borderw=${borderW}:bordercolor=${borderColor}`
-      }
-
-      vfFilters.push(
-        `drawtext=fontfile=font.ttf:text='${text}':fontsize=${fontSize}:fontcolor=${fontColor}${borderParams}:x=${cx}-text_w/2:y=${cy}-text_h/2:${enableExpr}`
-      )
-    } else if (overlay.type === 'rect') {
-      const p = overlay.properties
-      const timing = timingMap.get(overlay.id)
-      const start = timing ? timing.startTime : 0
-      const end = timing ? timing.endTime : duration
-      const enableExpr = `enable='between(t,${start},${end})'`
-
-      const x = Math.round(overlay.x * videoWidth)
-      const y = Math.round(overlay.y * videoHeight)
-      const w = Math.round(overlay.width * videoWidth)
-      const h = Math.round(overlay.height * videoHeight)
-      const strokeColor = cssColorToFFmpeg(p.strokeColor || '#ffffff')
-      const strokeWidth = Math.round((p.strokeWidth || 0.005) * videoWidth)
-
-      if (p.fillColor) {
-        const ffFillColor = cssColorToFFmpeg(p.fillColor)
-        vfFilters.push(
-          `drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=${ffFillColor}:t=fill:${enableExpr}`
-        )
-      }
-      vfFilters.push(
-        `drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=${strokeColor}:t=${strokeWidth}:${enableExpr}`
-      )
-    }
+  const getEnableExpr = (id: string): string => {
+    const timing = timingMap.get(id)
+    const start = timing ? timing.startTime : 0
+    const end = timing ? timing.endTime : duration
+    return `enable='between(t,${start},${end})'`
   }
 
-  // No arrows → simple -vf
-  if (arrowFiles.length === 0) {
-    const filterStr = vfFilters.length > 0 ? vfFilters.join(',') : 'null'
-    return { args: ['-vf', filterStr], hasFilter: vfFilters.length > 0 }
+  const chain = buildOrderedFilterChain(overlays, arrowFiles, videoWidth, videoHeight, getEnableExpr)
+
+  if (!chain.hasArrows) {
+    const filterStr = chain.simpleFilters.length > 0 ? chain.simpleFilters.join(',') : 'null'
+    return { args: ['-vf', filterStr], hasFilter: chain.simpleFilters.length > 0 }
   }
 
-  // Has arrows → -filter_complex with overlay inputs
   const inputArgs: string[] = []
   for (const af of arrowFiles) {
     inputArgs.push('-i', af.filename)
   }
 
-  // Build filter_complex chain:
-  // [0:v] → drawtext/drawbox → [base]
-  // [base][1:v] overlay → [tmp0]
-  // [tmp0][2:v] overlay → [tmp1] ...
-  const baseFilters = vfFilters.length > 0 ? vfFilters.join(',') : 'null'
-  const parts: string[] = []
-  parts.push(`[0:v]${baseFilters}[base]`)
-
-  for (let i = 0; i < arrowFiles.length; i++) {
-    const af = arrowFiles[i]
-    const timing = timingMap.get(af.overlayId)
-    const start = timing ? timing.startTime : 0
-    const end = timing ? timing.endTime : duration
-    const inputIdx = i + 1 // input 0 is the video
-    const prevLabel = i === 0 ? 'base' : `tmp${i - 1}`
-    const nextLabel = i === arrowFiles.length - 1 ? 'out' : `tmp${i}`
-    parts.push(`[${prevLabel}][${inputIdx}:v]overlay=0:0:enable='between(t,${start},${end})'[${nextLabel}]`)
+  // Rename last stream label to 'out'
+  const parts = chain.parts
+  if (parts.length > 0) {
+    parts[parts.length - 1] = parts[parts.length - 1].replace(/\[[^\]]+\]$/, '[out]')
   }
 
   const filterComplex = parts.join(';')
@@ -550,66 +606,22 @@ function buildCutArgs(
     parts.push(`${inputs}concat=n=${n}:v=1:a=1[cv][ca]`)
   }
 
-  // 3. Build overlay filters (drawtext/drawbox) with adjusted timings
-  const vfFilters: string[] = []
-  for (const overlay of overlays) {
-    if (overlay.type === 'text') {
-      const p = overlay.properties
-      const timing = timingMap.get(overlay.id)
-      const origStart = timing ? timing.startTime : 0
-      const origEnd = timing ? timing.endTime : duration
-      const adj = getAdjustedTiming(origStart, origEnd, cutRegions, duration)
-      if (!adj) continue
-
-      const enableExpr = `enable='between(t,${adj.start},${adj.end})'`
-      const text = (p.text || 'Text').replace(/'/g, "\\'").replace(/:/g, '\\:')
-      const fontSize = Math.round((p.fontSize || 0.04) * videoWidth)
-      const fontColor = cssColorToFFmpeg(p.fontColor || '#ffffff')
-      const cx = Math.round((overlay.x + overlay.width / 2) * videoWidth)
-      const cy = Math.round((overlay.y + overlay.height / 2) * videoHeight)
-
-      let borderParams = ''
-      if (p.textStrokeColor && p.textStrokeWidth) {
-        const borderW = Math.max(1, Math.round(p.textStrokeWidth * videoWidth))
-        const borderColor = cssColorToFFmpeg(p.textStrokeColor)
-        borderParams = `:borderw=${borderW}:bordercolor=${borderColor}`
-      }
-
-      vfFilters.push(
-        `drawtext=fontfile=font.ttf:text='${text}':fontsize=${fontSize}:fontcolor=${fontColor}${borderParams}:x=${cx}-text_w/2:y=${cy}-text_h/2:${enableExpr}`
-      )
-    } else if (overlay.type === 'rect') {
-      const p = overlay.properties
-      const timing = timingMap.get(overlay.id)
-      const origStart = timing ? timing.startTime : 0
-      const origEnd = timing ? timing.endTime : duration
-      const adj = getAdjustedTiming(origStart, origEnd, cutRegions, duration)
-      if (!adj) continue
-
-      const enableExpr = `enable='between(t,${adj.start},${adj.end})'`
-      const x = Math.round(overlay.x * videoWidth)
-      const y = Math.round(overlay.y * videoHeight)
-      const w = Math.round(overlay.width * videoWidth)
-      const h = Math.round(overlay.height * videoHeight)
-      const strokeColor = cssColorToFFmpeg(p.strokeColor || '#ffffff')
-      const strokeWidth = Math.round((p.strokeWidth || 0.005) * videoWidth)
-
-      if (p.fillColor) {
-        const ffFillColor = cssColorToFFmpeg(p.fillColor)
-        vfFilters.push(
-          `drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=${ffFillColor}:t=fill:${enableExpr}`
-        )
-      }
-      vfFilters.push(
-        `drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=${strokeColor}:t=${strokeWidth}:${enableExpr}`
-      )
-    }
+  // 3. Build overlay filters in array order (respects z-order)
+  const getEnableExpr = (id: string): string | null => {
+    const timing = timingMap.get(id)
+    const origStart = timing ? timing.startTime : 0
+    const origEnd = timing ? timing.endTime : duration
+    const adj = getAdjustedTiming(origStart, origEnd, cutRegions, duration)
+    if (!adj) return null
+    return `enable='between(t,${adj.start},${adj.end})'`
   }
 
-  // 4. Assemble filter chain on [cv]
-  const baseFilters = vfFilters.length > 0 ? vfFilters.join(',') : 'null'
+  // Use buildOrderedFilterChain but with 'cv' as input stream instead of '0:v'
+  const arrowInputMap = new Map<string, number>()
+  arrowFiles.forEach((af, i) => arrowInputMap.set(af.overlayId, i + 1))
+
   const palettePart = isGif
-    ? `fps=${gifOptions!.fps},split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5`
+    ? `fps=${gifOptions!.fps},split[gs0][gs1];[gs0]palettegen=stats_mode=diff[p];[gs1][p]paletteuse=dither=bayer:bayer_scale=5`
     : ''
 
   const inputArgs: string[] = []
@@ -618,6 +630,18 @@ function buildCutArgs(
   }
 
   if (arrowFiles.length === 0) {
+    // No arrows: collect simple filters
+    const simpleFilters: string[] = []
+    for (const overlay of overlays) {
+      const enableExpr = getEnableExpr(overlay.id)
+      if (!enableExpr) continue
+      if (overlay.type === 'text') {
+        simpleFilters.push(buildDrawtextFilter(overlay, videoWidth, videoHeight, enableExpr))
+      } else if (overlay.type === 'rect') {
+        simpleFilters.push(...buildDrawboxFilters(overlay, videoWidth, videoHeight, enableExpr))
+      }
+    }
+    const baseFilters = simpleFilters.length > 0 ? simpleFilters.join(',') : 'null'
     if (isGif) {
       const gifFilter = baseFilters === 'null' ? palettePart : `${baseFilters},${palettePart}`
       parts.push(`[cv]${gifFilter}[out]`)
@@ -625,23 +649,43 @@ function buildCutArgs(
       parts.push(`[cv]${baseFilters}[out]`)
     }
   } else {
-    // Apply drawtext/drawbox first, then arrow overlays
-    parts.push(`[cv]${baseFilters}[abase]`)
+    // Has arrows: interleave filters in array order on [cv]
+    let currentStream = 'cv'
+    let streamIdx = 0
+    let simpleBuffer: string[] = []
+    const nextLabel = () => `cs${streamIdx++}`
 
-    for (let i = 0; i < arrowFiles.length; i++) {
-      const af = arrowFiles[i]
-      const timing = timingMap.get(af.overlayId)
-      const origStart = timing ? timing.startTime : 0
-      const origEnd = timing ? timing.endTime : duration
-      const adj = getAdjustedTiming(origStart, origEnd, cutRegions, duration)
+    const flushSimple = () => {
+      if (simpleBuffer.length === 0) return
+      const label = nextLabel()
+      parts.push(`[${currentStream}]${simpleBuffer.join(',')}[${label}]`)
+      currentStream = label
+      simpleBuffer = []
+    }
 
-      const inputIdx = i + 1
-      const prevLabel = i === 0 ? 'abase' : `atmp${i - 1}`
-      const isLast = i === arrowFiles.length - 1
-      const nextLabel = isLast ? (isGif ? 'pre' : 'out') : `atmp${i}`
+    for (const overlay of overlays) {
+      const enableExpr = getEnableExpr(overlay.id)
+      if (!enableExpr) continue
 
-      const enableExpr = adj ? `enable='between(t,${adj.start},${adj.end})'` : 'enable=0'
-      parts.push(`[${prevLabel}][${inputIdx}:v]overlay=0:0:${enableExpr}[${nextLabel}]`)
+      if (overlay.type === 'text') {
+        simpleBuffer.push(buildDrawtextFilter(overlay, videoWidth, videoHeight, enableExpr))
+      } else if (overlay.type === 'rect') {
+        simpleBuffer.push(...buildDrawboxFilters(overlay, videoWidth, videoHeight, enableExpr))
+      } else if (overlay.type === 'arrow') {
+        const inputIdx = arrowInputMap.get(overlay.id)
+        if (inputIdx === undefined) continue
+        flushSimple()
+        const label = nextLabel()
+        parts.push(`[${currentStream}][${inputIdx}:v]overlay=0:0:${enableExpr}[${label}]`)
+        currentStream = label
+      }
+    }
+    flushSimple()
+
+    // Final label
+    const lastLabel = isGif ? 'pre' : 'out'
+    if (parts.length > 0) {
+      parts[parts.length - 1] = parts[parts.length - 1].replace(/\[[^\]]+\]$/, `[${lastLabel}]`)
     }
 
     if (isGif) {

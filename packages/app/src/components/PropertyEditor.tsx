@@ -166,7 +166,7 @@ export function PropertyEditor({ overlay, onUpdate, onCommit }: PropertyEditorPr
             />
             <ColorInput
               label="塗り色"
-              value={properties.fillColor || 'rgba(0,0,0,0)'}
+              value={properties.fillColor || '#000000'}
               onChange={(v) => updatePropWithCommit({ fillColor: v })}
             />
             <NumberInput

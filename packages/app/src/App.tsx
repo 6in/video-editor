@@ -403,7 +403,7 @@ useEffect(() => {
       width: rw,
       height: rh,
       properties: type === 'rect'
-        ? { strokeColor: '#ff0000', strokeWidth: 0.005, fillColor: 'rgba(255,0,0,0.2)', borderRadius: 0.012 }
+        ? { strokeColor: '#ff0000', strokeWidth: 0.005, borderRadius: 0.012 }
         : type === 'arrow'
         ? { x1: 0, y1: 0, x2: rw, y2: rh, arrowColor: '#dc2626', arrowWidth: 0.012, arrowStrokeColor: '#ffffff', arrowStrokeWidth: 0.009 }
         : { text: 'テキスト', fontSize: 0.04, fontColor: '#dc2626', textStrokeColor: '#ffffff', textStrokeWidth: 0.009 },
@@ -700,6 +700,29 @@ useEffect(() => {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [selectedId, fps])
 
+  // Map each overlay ID to its overlay track index (lower = bottom, higher = top)
+  const overlayTrackOrder = useMemo(() => {
+    const order = new Map<string, number>()
+    const tracks = getTracks()
+    let idx = 0
+    for (const track of tracks) {
+      if (track.type !== 'overlay') continue
+      for (const clip of track.clips) {
+        order.set(clip.sourceFileId, idx)
+      }
+      idx++
+    }
+    return order
+  }, [getTracks, timeline.tracks])
+
+  // Overlays sorted by track position for consistent z-order rendering
+  const sortedOverlays = useMemo(() =>
+    [...overlays].sort((a, b) =>
+      (overlayTrackOrder.get(a.id) ?? 0) - (overlayTrackOrder.get(b.id) ?? 0)
+    ),
+    [overlays, overlayTrackOrder]
+  )
+
   // Filter overlays by currentTime: only show overlays whose timeline clip is active
   const visibleOverlays = useMemo(() => {
     const tracks = getTracks()
@@ -712,8 +735,8 @@ useEffect(() => {
         }
       }
     }
-    return overlays.filter(o => activeOverlayIds.has(o.id))
-  }, [overlays, currentTime, getTracks])
+    return sortedOverlays.filter(o => activeOverlayIds.has(o.id))
+  }, [sortedOverlays, currentTime, getTracks])
 
   const selectedOverlay = useMemo(
     () => selectedId ? overlays.find(o => o.id === selectedId) ?? null : null,
@@ -1071,7 +1094,7 @@ useEffect(() => {
           {recording?.blob && (
             <ExportButton
               videoBlob={recording?.blob || null}
-              overlays={overlays}
+              overlays={sortedOverlays}
               overlayTimings={overlayTimings}
               cutRegions={cutRegions}
               videoWidth={nativeVideoWidth}
