@@ -1,4 +1,4 @@
-import type { ClipProperties, ClipType } from '@/types'
+import type { ClipProperties, ClipType, CropRegion } from '@/types'
 
 export interface Overlay {
   id: string
@@ -21,6 +21,9 @@ export interface OverlayEditorProps {
   onUpdate: (id: string, updates: Partial<Overlay>) => void
   onDragEnd?: (id: string, before: Partial<Overlay>) => void
   onDoubleClick?: (id: string) => void
+  cropRegion?: CropRegion | null
+  cropMode?: boolean
+  onCropUpdate?: (region: CropRegion) => void
 }
 
 export interface HandlePosition {

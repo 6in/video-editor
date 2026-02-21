@@ -15,6 +15,13 @@ export interface OverlayTiming {
   endTime: number
 }
 
+export interface CropRegionParam {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
 export interface ExportOptions {
   videoBlob: Blob
   overlays: Overlay[]
@@ -23,6 +30,7 @@ export interface ExportOptions {
   videoWidth: number
   videoHeight: number
   duration: number
+  cropRegion?: CropRegionParam | null
   onProgress: (progress: ExportProgress) => void
 }
 
@@ -30,7 +38,7 @@ export async function exportVideo(
   ffmpeg: FFmpeg,
   options: ExportOptions
 ): Promise<Blob> {
-  const { videoBlob, overlays, overlayTimings, cutRegions, videoWidth, videoHeight, duration, onProgress } = options
+  const { videoBlob, overlays, overlayTimings, cutRegions, videoWidth, videoHeight, duration, cropRegion, onProgress } = options
   const hasCuts = cutRegions && cutRegions.length > 0
 
   try {
@@ -51,10 +59,11 @@ export async function exportVideo(
 
     let args: string[]
     if (hasCuts) {
-      args = buildCutArgs(overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings, cutRegions).args
+      args = buildCutArgs(overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings, cutRegions, undefined, cropRegion).args
     } else {
       args = buildFFmpegArgs(overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings).args
     }
+    args = appendCropFilter(args, cropRegion, videoWidth, videoHeight)
 
     onProgress({ phase: 'processing', progress: 20, message: 'エンコード中...' })
 
@@ -114,6 +123,7 @@ export interface GifExportOptions {
   videoHeight: number
   duration: number
   fps?: number
+  cropRegion?: CropRegionParam | null
   onProgress: (progress: ExportProgress) => void
 }
 
@@ -121,7 +131,7 @@ export async function exportGif(
   ffmpeg: FFmpeg,
   options: GifExportOptions
 ): Promise<Blob> {
-  const { videoBlob, overlays, overlayTimings, cutRegions, videoWidth, videoHeight, duration, fps = 10, onProgress } = options
+  const { videoBlob, overlays, overlayTimings, cutRegions, videoWidth, videoHeight, duration, fps = 10, cropRegion, onProgress } = options
   const hasCuts = cutRegions && cutRegions.length > 0
 
   try {
@@ -142,9 +152,10 @@ export async function exportGif(
 
     let gifArgs: string[]
     if (hasCuts) {
-      gifArgs = buildCutArgs(overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings, cutRegions, { fps }).args
+      gifArgs = buildCutArgs(overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings, cutRegions, { fps }, cropRegion).args
     } else {
-      const { args } = buildFFmpegArgs(overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings)
+      let args = buildFFmpegArgs(overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings).args
+      args = appendCropFilter(args, cropRegion, videoWidth, videoHeight)
       gifArgs = buildGifArgs(args, fps)
     }
 
@@ -192,6 +203,47 @@ export async function exportGif(
     })
     throw error
   }
+}
+
+/**
+ * Append crop filter to already-built FFmpeg args.
+ * Crop is applied AFTER all overlays so overlay positions remain correct.
+ */
+function appendCropFilter(
+  args: string[],
+  cropRegion: CropRegionParam | null | undefined,
+  videoWidth: number,
+  videoHeight: number,
+): string[] {
+  if (!cropRegion) return args
+
+  const cw = Math.round(cropRegion.width * videoWidth)
+  const ch = Math.round(cropRegion.height * videoHeight)
+  const cx = Math.round(cropRegion.x * videoWidth)
+  const cy = Math.round(cropRegion.y * videoHeight)
+  const cropStr = `crop=${cw}:${ch}:${cx}:${cy}`
+
+  const result = [...args]
+
+  const fcIdx = result.indexOf('-filter_complex')
+  const vfIdx = result.indexOf('-vf')
+
+  if (fcIdx >= 0) {
+    // Has -filter_complex: insert crop before [out] label
+    result[fcIdx + 1] = result[fcIdx + 1].replace(
+      /\[out\]$/,
+      `,${cropStr}[out]`
+    )
+  } else if (vfIdx >= 0) {
+    // Has -vf: append crop
+    const vf = result[vfIdx + 1]
+    result[vfIdx + 1] = vf === 'null' ? cropStr : `${vf},${cropStr}`
+  } else {
+    // No filter: add -vf with crop
+    result.push('-vf', cropStr)
+  }
+
+  return result
 }
 
 /** Convert CSS color (hex or rgba) to FFmpeg color format (0xRRGGBBAA) */
@@ -574,7 +626,16 @@ function buildCutArgs(
   overlayTimings: OverlayTiming[] | undefined,
   cutRegions: CutRegion[],
   gifOptions?: { fps: number },
+  cropRegion?: CropRegionParam | null,
 ): { args: string[] } {
+  let cropFilter = ''
+  if (cropRegion) {
+    const cw = Math.round(cropRegion.width * videoWidth)
+    const ch = Math.round(cropRegion.height * videoHeight)
+    const cx = Math.round(cropRegion.x * videoWidth)
+    const cy = Math.round(cropRegion.y * videoHeight)
+    cropFilter = `crop=${cw}:${ch}:${cx}:${cy}`
+  }
   const segments = getKeepSegments(cutRegions, duration)
   const n = segments.length
   const isGif = !!gifOptions
@@ -641,7 +702,9 @@ function buildCutArgs(
         simpleFilters.push(...buildDrawboxFilters(overlay, videoWidth, videoHeight, enableExpr))
       }
     }
-    const baseFilters = simpleFilters.length > 0 ? simpleFilters.join(',') : 'null'
+    const allSimple = [...simpleFilters]
+    if (cropFilter) allSimple.push(cropFilter)
+    const baseFilters = allSimple.length > 0 ? allSimple.join(',') : 'null'
     if (isGif) {
       const gifFilter = baseFilters === 'null' ? palettePart : `${baseFilters},${palettePart}`
       parts.push(`[cv]${gifFilter}[out]`)
@@ -681,6 +744,12 @@ function buildCutArgs(
       }
     }
     flushSimple()
+
+    // Append crop if needed
+    if (cropFilter) {
+      simpleBuffer.push(cropFilter)
+      flushSimple()
+    }
 
     // Final label
     const lastLabel = isGif ? 'pre' : 'out'

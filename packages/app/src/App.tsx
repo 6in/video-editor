@@ -17,10 +17,10 @@ import { PropertyEditor } from './components/PropertyEditor'
 import { useDialog } from './hooks/useDialog'
 import type { OverlayTiming } from './lib/export'
 import type { Overlay } from './components/OverlayEditor/types'
-import type { OverlayData, ClipProperties } from './types'
+import type { OverlayData, ClipProperties, CropRegion } from './types'
 import type { Track, ClipData } from '@movie-editor/components'
 import {
-  ArrowLeft, Save, Video, Circle, Trash2, Scissors,
+  ArrowLeft, Save, Video, Circle, Trash2, Scissors, Crop,
   Play, Pause, ChevronsLeft, ChevronsRight, GripHorizontal, Mic,
   Loader2, Undo2, Redo2,
 } from 'lucide-react'
@@ -70,6 +70,8 @@ function Editor() {
   const [videoId, setVideoId] = useState<string | null>(null)
   const [overlays, setOverlays] = useState<Overlay[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [cropRegion, setCropRegion] = useState<CropRegion | null>(null)
+  const [cropMode, setCropMode] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [isRecording, setIsRecording] = useState(false)
@@ -282,6 +284,11 @@ function Editor() {
           setOverlays(pendingOverlays)
         }
 
+        // Restore crop region
+        if (editData.cropRegion) {
+          setCropRegion(editData.cropRegion)
+        }
+
         setVideoId(id)
         setRecording({ blob, duration: editData.videoDuration || 0 })
 
@@ -365,6 +372,7 @@ useEffect(() => {
           overlays: overlayData,
           videoDuration: recording?.duration,
           overlayCoordSpace: 'ratio' as const,
+          cropRegion: cropRegion,
         })
       } catch (err) {
         console.error('❌ Auto-save failed:', err)
@@ -499,6 +507,7 @@ useEffect(() => {
         overlays: overlayData,
         videoDuration: recording?.duration,
         overlayCoordSpace: 'ratio' as const,
+        cropRegion: cropRegion,
       }
       
       
@@ -973,6 +982,9 @@ useEffect(() => {
                       onSelect={setSelectedId}
                       onUpdate={handleOverlayUpdate}
                       onDragEnd={handleOverlayDragEnd}
+                      cropRegion={cropRegion}
+                      cropMode={cropMode}
+                      onCropUpdate={setCropRegion}
                     />
                   )}
                 </div>
@@ -1081,6 +1093,37 @@ useEffect(() => {
             <Scissors className="w-4 h-4" />
             カット
           </button>
+          <button
+            onClick={() => {
+              if (cropRegion) {
+                setCropRegion(null)
+                setCropMode(false)
+              } else {
+                setCropRegion({ x: 0.1, y: 0.1, width: 0.8, height: 0.8 })
+                setCropMode(true)
+              }
+            }}
+            className={`flex items-center gap-1 px-3 py-1.5 rounded text-sm ${
+              cropRegion
+                ? 'bg-amber-700/60 hover:bg-amber-600/60 text-amber-200'
+                : 'bg-gray-700 hover:bg-gray-600 text-gray-300'
+            }`}
+          >
+            <Crop className="w-4 h-4" />
+            クロップ
+          </button>
+          {cropRegion && (
+            <button
+              onClick={() => setCropMode(!cropMode)}
+              className={`px-3 py-1.5 rounded text-sm ${
+                cropMode
+                  ? 'bg-amber-600 text-white'
+                  : 'bg-gray-700 hover:bg-gray-600 text-gray-300'
+              }`}
+            >
+              範囲調整
+            </button>
+          )}
           <div className="w-px h-6 bg-gray-600 mx-2" />
           <button
             onClick={deleteSelectedOverlay}
@@ -1100,6 +1143,7 @@ useEffect(() => {
               videoWidth={nativeVideoWidth}
               videoHeight={nativeVideoHeight}
               duration={recording?.duration || 0}
+              cropRegion={cropRegion}
             />
           )}
         </div>

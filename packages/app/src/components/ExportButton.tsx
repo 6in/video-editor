@@ -4,6 +4,7 @@ import { loadFFmpeg } from '@/lib/ffmpeg'
 import { exportVideo, exportGif, type ExportProgress, type OverlayTiming } from '@/lib/export'
 import type { Overlay } from '@/components/OverlayEditor/types'
 import type { CutRegion } from '@/lib/cut-regions'
+import type { CropRegion } from '@/types'
 
 export interface ExportButtonProps {
   videoBlob: Blob | null
@@ -13,6 +14,7 @@ export interface ExportButtonProps {
   videoWidth: number
   videoHeight: number
   duration: number
+  cropRegion?: CropRegion | null
   onExportComplete?: (blob: Blob, type: 'mp4' | 'gif') => void
 }
 
@@ -35,6 +37,7 @@ export function ExportButton({
   videoWidth,
   videoHeight,
   duration,
+  cropRegion,
   onExportComplete,
 }: ExportButtonProps) {
   const [progress, setProgress] = useState<ExportProgress | null>(null)
@@ -70,6 +73,7 @@ export function ExportButton({
           videoWidth,
           videoHeight,
           duration,
+          cropRegion,
           onProgress: setProgress,
         })
       } else {
@@ -82,6 +86,7 @@ export function ExportButton({
           videoHeight,
           duration,
           fps: 10,
+          cropRegion,
           onProgress: setProgress,
         })
       }

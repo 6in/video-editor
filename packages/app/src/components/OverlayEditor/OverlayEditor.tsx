@@ -16,6 +16,9 @@ export function OverlayEditor({
   onUpdate,
   onDragEnd,
   onDoubleClick,
+  cropRegion,
+  cropMode,
+  onCropUpdate,
 }: OverlayEditorProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [dragState, setDragState] = useState<{
@@ -26,6 +29,13 @@ export function OverlayEditor({
     overlayStart: { x: number; y: number; width: number; height: number }
     propertiesStart?: { x1?: number; y1?: number; x2?: number; y2?: number }
     handleType?: HandlePosition['type']
+  } | null>(null)
+  const [cropDragState, setCropDragState] = useState<{
+    type: 'move' | 'resize'
+    startX: number
+    startY: number
+    cropStart: { x: number; y: number; width: number; height: number }
+    handleType?: 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w'
   } | null>(null)
 
   const area = useMemo(
@@ -62,6 +72,19 @@ export function OverlayEditor({
     ]
   }, [])
 
+  const getCropHandles = useCallback((cr: { x: number; y: number; width: number; height: number }) => {
+    return [
+      { x: cr.x, y: cr.y, cursor: 'nw-resize', type: 'nw' as const },
+      { x: cr.x + cr.width / 2, y: cr.y, cursor: 'n-resize', type: 'n' as const },
+      { x: cr.x + cr.width, y: cr.y, cursor: 'ne-resize', type: 'ne' as const },
+      { x: cr.x + cr.width, y: cr.y + cr.height / 2, cursor: 'e-resize', type: 'e' as const },
+      { x: cr.x + cr.width, y: cr.y + cr.height, cursor: 'se-resize', type: 'se' as const },
+      { x: cr.x + cr.width / 2, y: cr.y + cr.height, cursor: 's-resize', type: 's' as const },
+      { x: cr.x, y: cr.y + cr.height, cursor: 'sw-resize', type: 'sw' as const },
+      { x: cr.x, y: cr.y + cr.height / 2, cursor: 'w-resize', type: 'w' as const },
+    ]
+  }, [])
+
   const render = useCallback(() => {
     const canvas = canvasRef.current
     if (!canvas) return
@@ -75,11 +98,15 @@ export function OverlayEditor({
       const isSelected = overlay.id === selectedId
       renderOverlay(ctx, overlay, isSelected, area)
 
-      if (isSelected) {
+      if (isSelected && !cropMode) {
         renderHandles(ctx, getHandles(overlay), area)
       }
     })
-  }, [overlays, selectedId, width, height, getHandles, area])
+
+    if (cropRegion) {
+      renderCropOverlay(ctx, cropRegion, area, width, height, cropMode ?? false, getCropHandles)
+    }
+  }, [overlays, selectedId, width, height, getHandles, area, cropRegion, cropMode, getCropHandles])
 
   useEffect(() => {
     render()
@@ -106,12 +133,50 @@ export function OverlayEditor({
     return null
   }, [getHandles, area])
 
+  const getCropHandleAt = useCallback((cr: { x: number; y: number; width: number; height: number }, rx: number, ry: number) => {
+    const hitW = round6(HANDLE_SIZE / area.width)
+    const hitH = round6(HANDLE_SIZE / area.height)
+    for (const handle of getCropHandles(cr)) {
+      if (Math.abs(rx - handle.x) <= hitW && Math.abs(ry - handle.y) <= hitH) {
+        return handle
+      }
+    }
+    return null
+  }, [getCropHandles, area])
+
   const handleMouseDown = (e: React.MouseEvent) => {
     const rect = canvasRef.current?.getBoundingClientRect()
     if (!rect) return
 
     const r = displayToRatio(e.clientX - rect.left, e.clientY - rect.top, area)
 
+    // Crop mode: handle crop interaction
+    if (cropMode && cropRegion && onCropUpdate) {
+      const cropHandle = getCropHandleAt(cropRegion, r.x, r.y)
+      if (cropHandle) {
+        setCropDragState({
+          type: 'resize',
+          startX: r.x,
+          startY: r.y,
+          cropStart: { ...cropRegion },
+          handleType: cropHandle.type,
+        })
+        return
+      }
+      if (r.x >= cropRegion.x && r.x <= cropRegion.x + cropRegion.width &&
+          r.y >= cropRegion.y && r.y <= cropRegion.y + cropRegion.height) {
+        setCropDragState({
+          type: 'move',
+          startX: r.x,
+          startY: r.y,
+          cropStart: { ...cropRegion },
+        })
+        return
+      }
+      return
+    }
+
+    // Normal overlay interaction
     const selected = selectedId ? overlays.find(o => o.id === selectedId) : null
 
     if (selected) {
@@ -162,6 +227,39 @@ export function OverlayEditor({
   }
 
   const handleMouseMove = (e: React.MouseEvent) => {
+    // Crop drag
+    if (cropDragState && cropRegion && onCropUpdate) {
+      const rect = canvasRef.current?.getBoundingClientRect()
+      if (!rect) return
+      const r = displayToRatio(e.clientX - rect.left, e.clientY - rect.top, area)
+      const deltaX = r.x - cropDragState.startX
+      const deltaY = r.y - cropDragState.startY
+      const cs = cropDragState.cropStart
+
+      if (cropDragState.type === 'move') {
+        onCropUpdate({
+          x: round6(Math.max(0, Math.min(1 - cs.width, cs.x + deltaX))),
+          y: round6(Math.max(0, Math.min(1 - cs.height, cs.y + deltaY))),
+          width: cs.width,
+          height: cs.height,
+        })
+      } else if (cropDragState.type === 'resize' && cropDragState.handleType) {
+        const ht = cropDragState.handleType
+        let nx = cs.x, ny = cs.y, nw = cs.width, nh = cs.height
+
+        if (ht.includes('w')) { nx = Math.min(cs.x + deltaX, cs.x + cs.width - minW); nw = cs.width - (nx - cs.x) }
+        if (ht.includes('e')) { nw = Math.max(minW, cs.width + deltaX) }
+        if (ht.includes('n')) { ny = Math.min(cs.y + deltaY, cs.y + cs.height - minH); nh = cs.height - (ny - cs.y) }
+        if (ht.includes('s')) { nh = Math.max(minH, cs.height + deltaY) }
+
+        nx = Math.max(0, nx); ny = Math.max(0, ny)
+        nw = Math.min(nw, 1 - nx); nh = Math.min(nh, 1 - ny)
+
+        onCropUpdate({ x: round6(nx), y: round6(ny), width: round6(nw), height: round6(nh) })
+      }
+      return
+    }
+
     if (!dragState) return
 
     const rect = canvasRef.current?.getBoundingClientRect()
@@ -252,6 +350,10 @@ export function OverlayEditor({
   }
 
   const handleMouseUp = () => {
+    if (cropDragState) {
+      setCropDragState(null)
+      return
+    }
     if (dragState && onDragEnd) {
       const before: Partial<Overlay> = {
         x: dragState.overlayStart.x,
@@ -287,7 +389,7 @@ export function OverlayEditor({
       width={width}
       height={height}
       className="absolute top-0 left-0"
-      style={{ cursor: dragState ? 'grabbing' : 'default' }}
+      style={{ cursor: (dragState || cropDragState) ? 'grabbing' : cropMode ? 'crosshair' : 'default' }}
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
@@ -477,4 +579,76 @@ function renderHandles(
       ctx.strokeRect(dp.x - HANDLE_SIZE / 2, dp.y - HANDLE_SIZE / 2, HANDLE_SIZE, HANDLE_SIZE)
     }
   })
+}
+
+function renderCropOverlay(
+  ctx: CanvasRenderingContext2D,
+  cropRegion: { x: number; y: number; width: number; height: number },
+  area: DisplayArea,
+  canvasWidth: number,
+  canvasHeight: number,
+  isCropMode: boolean,
+  getCropHandles: (cr: { x: number; y: number; width: number; height: number }) => { x: number; y: number; cursor: string; type: string }[],
+) {
+  const dp = ratioToDisplay(cropRegion.x, cropRegion.y, area)
+  const dw = cropRegion.width * area.width
+  const dh = cropRegion.height * area.height
+
+  ctx.save()
+
+  // Draw semi-transparent mask outside crop area
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.5)'
+  // Top
+  ctx.fillRect(0, 0, canvasWidth, dp.y)
+  // Bottom
+  ctx.fillRect(0, dp.y + dh, canvasWidth, canvasHeight - (dp.y + dh))
+  // Left
+  ctx.fillRect(0, dp.y, dp.x, dh)
+  // Right
+  ctx.fillRect(dp.x + dw, dp.y, canvasWidth - (dp.x + dw), dh)
+
+  // Draw crop border
+  ctx.strokeStyle = isCropMode ? '#f59e0b' : '#ffffff'
+  ctx.lineWidth = 2
+  ctx.setLineDash(isCropMode ? [] : [6, 4])
+  ctx.strokeRect(dp.x, dp.y, dw, dh)
+  ctx.setLineDash([])
+
+  // Draw rule-of-thirds guides when in crop mode
+  if (isCropMode) {
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)'
+    ctx.lineWidth = 1
+    for (let i = 1; i <= 2; i++) {
+      ctx.beginPath()
+      ctx.moveTo(dp.x + (dw * i) / 3, dp.y)
+      ctx.lineTo(dp.x + (dw * i) / 3, dp.y + dh)
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.moveTo(dp.x, dp.y + (dh * i) / 3)
+      ctx.lineTo(dp.x + dw, dp.y + (dh * i) / 3)
+      ctx.stroke()
+    }
+  }
+
+  // Draw dimension label
+  ctx.fillStyle = isCropMode ? '#f59e0b' : '#ffffff'
+  ctx.font = '11px monospace'
+  ctx.textBaseline = 'bottom'
+  const label = `${Math.round(cropRegion.width * 100)}% × ${Math.round(cropRegion.height * 100)}%`
+  ctx.fillText(label, dp.x + 4, dp.y - 4)
+
+  // Draw resize handles when in crop mode
+  if (isCropMode) {
+    const CROP_HANDLE = 10
+    ctx.fillStyle = '#f59e0b'
+    ctx.strokeStyle = '#ffffff'
+    ctx.lineWidth = 1
+    for (const handle of getCropHandles(cropRegion)) {
+      const hdp = ratioToDisplay(handle.x, handle.y, area)
+      ctx.fillRect(hdp.x - CROP_HANDLE / 2, hdp.y - CROP_HANDLE / 2, CROP_HANDLE, CROP_HANDLE)
+      ctx.strokeRect(hdp.x - CROP_HANDLE / 2, hdp.y - CROP_HANDLE / 2, CROP_HANDLE, CROP_HANDLE)
+    }
+  }
+
+  ctx.restore()
 }
