@@ -37,7 +37,7 @@ const MAX_TIMELINE_HEIGHT = 500
 const DEFAULT_TIMELINE_HEIGHT = 420
 
 function Editor() {
-  const { currentProject, closeProject } = useProjectStore()
+  const { currentProject, closeProject, deleteProject } = useProjectStore()
   const { showAlert, dialogProps } = useDialog()
   const {
     timeline, 
@@ -935,46 +935,62 @@ useEffect(() => {
           <Save className="w-4 h-4" />
           {isSaving ? '保存中...' : '保存'}
         </button>
-        {!videoId && (
-          <>
-            {/* Audio Device Selection */}
-            <div className="flex items-center gap-2">
-              <Mic className="w-4 h-4 text-gray-400" />
-              <select
-                value={selectedAudioDeviceId}
-                onChange={(e) => setSelectedAudioDeviceId(e.target.value)}
-                className="bg-gray-700 text-gray-300 text-sm px-2 py-1 rounded border border-gray-600 focus:border-blue-500 outline-none"
-              >
-                <option value="">音声なし</option>
-                {audioDevices.map((device) => (
-                  <option key={device.deviceId} value={device.deviceId}>
-                    {device.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Recording Button */}
-            {isRecording ? (
-              <button
-                onClick={handleStopRecording}
-                className="flex items-center gap-2 px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded text-sm animate-pulse"
-              >
-                <Circle className="w-4 h-4 fill-current" />
-                {formatRecordTime(recordingTime)}
-              </button>
-            ) : (
-              <button
-                onClick={handleStartRecording}
-                className="flex items-center gap-2 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-sm"
-              >
-                <Circle className="w-4 h-4" />
-                録画
-              </button>
-            )}
-          </>
+        {isRecording && (
+          <button
+            onClick={handleStopRecording}
+            className="flex items-center gap-2 px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded text-sm animate-pulse"
+          >
+            <Circle className="w-4 h-4 fill-current" />
+            {formatRecordTime(recordingTime)}
+          </button>
         )}
       </header>
+
+      {/* Recording Setup Modal - shown for new projects before recording starts */}
+      {!videoId && !isRecording && !isRecordingPreparing && !recordingStream && (
+        <div className="fixed inset-0 bg-black/60 z-[100] flex items-center justify-center">
+          <div className="w-96 bg-gray-800 border border-gray-600 rounded-xl shadow-2xl p-6">
+            <h3 className="text-lg font-semibold text-white mb-5">録画設定</h3>
+            <div className="space-y-4">
+              <div className="flex items-center gap-3">
+                <Mic className="w-5 h-5 text-gray-400 flex-shrink-0" />
+                <select
+                  value={selectedAudioDeviceId}
+                  onChange={(e) => setSelectedAudioDeviceId(e.target.value)}
+                  className="flex-1 bg-gray-700 text-gray-300 text-sm px-3 py-2 rounded-lg border border-gray-600 focus:border-blue-500 outline-none"
+                >
+                  <option value="">音声なし</option>
+                  {audioDevices.map((device) => (
+                    <option key={device.deviceId} value={device.deviceId}>
+                      {device.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="flex gap-3 pt-2">
+                <button
+                  onClick={async () => {
+                    if (currentProject) {
+                      await deleteProject(currentProject.id)
+                      closeProject()
+                    }
+                  }}
+                  className="flex-1 px-4 py-2 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded-lg text-sm font-medium"
+                >
+                  キャンセル
+                </button>
+                <button
+                  onClick={handleStartRecording}
+                  className="flex-1 flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium"
+                >
+                  <Circle className="w-4 h-4" />
+                  録画開始
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="flex-1 flex flex-col min-h-0">
         <div className="flex-1 bg-black relative overflow-hidden flex flex-col min-h-0">
@@ -1112,6 +1128,20 @@ useEffect(() => {
             <span className="text-white text-sm ml-4 font-mono">
               {formatTime(currentTime)}
             </span>
+            <div className="ml-auto flex items-center gap-1.5 px-3">
+              <ZoomOut className="w-3.5 h-3.5 text-gray-400" />
+              <input
+                type="range"
+                min={10}
+                max={200}
+                step={5}
+                value={zoom}
+                onChange={(e) => setZoom(Number(e.target.value))}
+                className="w-24 h-1 accent-blue-500 cursor-pointer"
+              />
+              <ZoomIn className="w-3.5 h-3.5 text-gray-400" />
+              <span className="text-xs text-gray-400 w-8 text-right">{zoom}%</span>
+            </div>
           </div>
         </div>
 
@@ -1184,27 +1214,11 @@ useEffect(() => {
       </div>
 
       <div
-        className="h-6 bg-gray-700 flex items-center transition-colors"
+        className="h-6 bg-gray-700 flex items-center transition-colors cursor-row-resize hover:bg-gray-600"
+        onMouseDown={handleTimelineResizeStart}
       >
-        <div
-          className="flex-1 h-full cursor-row-resize flex items-center justify-center hover:bg-gray-600"
-          onMouseDown={handleTimelineResizeStart}
-        >
+        <div className="flex-1 h-full flex items-center justify-center">
           <GripHorizontal className="w-6 h-4 text-gray-400" />
-        </div>
-        <div className="flex items-center gap-1.5 px-3 border-l border-gray-600">
-          <ZoomOut className="w-3.5 h-3.5 text-gray-400" />
-          <input
-            type="range"
-            min={10}
-            max={200}
-            step={5}
-            value={zoom}
-            onChange={(e) => setZoom(Number(e.target.value))}
-            className="w-24 h-1 accent-blue-500 cursor-pointer"
-          />
-          <ZoomIn className="w-3.5 h-3.5 text-gray-400" />
-          <span className="text-xs text-gray-400 w-8 text-right">{zoom}%</span>
         </div>
       </div>
 
@@ -1216,7 +1230,6 @@ useEffect(() => {
           zoom={zoom}
           isPlaying={isPlaying}
           selectedClipId={selectedClipId}
-          onPlayPause={handleTogglePlay}
           onClipSelect={(clipId) => {
             selectClip(clipId)
             // Sync overlay selection: find the overlay linked to this clip
