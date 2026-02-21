@@ -19,6 +19,7 @@ export interface OverlayEditorProps {
   videoHeight: number
   onSelect: (id: string | null) => void
   onUpdate: (id: string, updates: Partial<Overlay>) => void
+  onDragEnd?: (id: string, before: Partial<Overlay>) => void
   onDoubleClick?: (id: string) => void
 }
 

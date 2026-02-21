@@ -4,6 +4,7 @@ import type { Command, CommandHistoryState } from '@/lib/commands'
 
 interface CommandStore extends CommandHistoryState {
   execute: (command: Command) => void
+  record: (command: Command) => void
   undo: () => void
   redo: () => void
   clear: () => void
@@ -19,6 +20,11 @@ export const useCommandStore = create<CommandStore>((set) => ({
 
   execute: (command: Command) => {
     history.execute(command)
+    set(history.getState())
+  },
+
+  record: (command: Command) => {
+    history.record(command)
     set(history.getState())
   },
 

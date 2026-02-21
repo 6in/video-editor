@@ -14,6 +14,7 @@ export function OverlayEditor({
   videoHeight,
   onSelect,
   onUpdate,
+  onDragEnd,
   onDoubleClick,
 }: OverlayEditorProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -251,6 +252,21 @@ export function OverlayEditor({
   }
 
   const handleMouseUp = () => {
+    if (dragState && onDragEnd) {
+      const before: Partial<Overlay> = {
+        x: dragState.overlayStart.x,
+        y: dragState.overlayStart.y,
+        width: dragState.overlayStart.width,
+        height: dragState.overlayStart.height,
+      }
+      if (dragState.propertiesStart) {
+        const current = overlays.find(o => o.id === dragState.overlayId)
+        if (current) {
+          before.properties = { ...current.properties, ...dragState.propertiesStart }
+        }
+      }
+      onDragEnd(dragState.overlayId, before)
+    }
     setDragState(null)
   }
 

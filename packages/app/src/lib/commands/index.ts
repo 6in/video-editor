@@ -7,3 +7,8 @@ export {
   RemoveClipCommand,
   MoveClipToTrackCommand,
 } from './clipCommands'
+export {
+  AddOverlayCommand,
+  RemoveOverlayCommand,
+  UpdateOverlayCommand,
+} from './overlayCommands'

@@ -17,15 +17,20 @@ import { PropertyEditor } from './components/PropertyEditor'
 import { useDialog } from './hooks/useDialog'
 import type { OverlayTiming } from './lib/export'
 import type { Overlay } from './components/OverlayEditor/types'
-import type { OverlayData, EditData, ClipProperties } from './types'
+import type { OverlayData, ClipProperties } from './types'
 import type { Track, ClipData } from '@movie-editor/components'
 import {
   ArrowLeft, Save, Video, Circle, Trash2, Scissors,
   Play, Pause, ChevronsLeft, ChevronsRight, GripHorizontal, Mic,
-  ZoomIn, ZoomOut, Loader2,
+  ZoomIn, ZoomOut, Loader2, Undo2, Redo2,
 } from 'lucide-react'
 import type { CutRegion } from './lib/cut-regions'
 import { extractWaveformPeaks } from './lib/audio-waveform'
+import { useCommandStore } from './stores/commandStore'
+import {
+  MoveClipCommand, TrimClipCommand, RemoveClipCommand,
+  AddOverlayCommand, RemoveOverlayCommand, UpdateOverlayCommand,
+} from './lib/commands'
 
 const MIN_TIMELINE_HEIGHT = 150
 const MAX_TIMELINE_HEIGHT = 500
@@ -67,6 +72,13 @@ function Editor() {
   const [audioDevices, setAudioDevices] = useState<AudioDevice[]>([])
   const [selectedAudioDeviceId, setSelectedAudioDeviceId] = useState<string>('')
   const [recordingStream, setRecordingStream] = useState<MediaStream | null>(null)
+  const commandExecute = useCommandStore(s => s.execute)
+  const commandRecord = useCommandStore(s => s.record)
+  const commandUndo = useCommandStore(s => s.undo)
+  const commandRedo = useCommandStore(s => s.redo)
+  const commandClear = useCommandStore(s => s.clear)
+  const canUndo = useCommandStore(s => s.canUndo)
+  const canRedo = useCommandStore(s => s.canRedo)
   const [recordingTime, setRecordingTime] = useState(0)
   const [recorder] = useState(() => new Recorder({
     onStateChange: (state) => {
@@ -331,9 +343,10 @@ function Editor() {
     } catch (error) {
       console.error('Failed to load project data:', error)
     } finally {
+      commandClear()
       setIsLoading(false)
     }
-  }, [currentProject, addTrack, addClip, resetTimeline])
+  }, [currentProject, addTrack, addClip, resetTimeline, commandClear])
 
 useEffect(() => {
     console.log('🎤 Loading audio devices...')
@@ -374,6 +387,14 @@ useEffect(() => {
     setOverlays(prev => prev.map(o => o.id === id ? { ...o, ...updates } : o))
   }
 
+  const findClipBySourceFileId = (sourceFileId: string): ClipData | undefined => {
+    for (const track of getTracks()) {
+      const clip = track.clips.find(c => c.sourceFileId === sourceFileId)
+      if (clip) return clip as ClipData
+    }
+    return undefined
+  }
+
   const addOverlay = (type: 'rect' | 'arrow' | 'text') => {
     // All values as ratios (0-1). Randomize position slightly.
     const rx = round6(0.15 + Math.random() * 0.3)
@@ -394,42 +415,67 @@ useEffect(() => {
         ? { x1: 0, y1: 0, x2: rw, y2: rh, arrowColor: '#dc2626', arrowWidth: 0.012, arrowStrokeColor: '#ffffff', arrowStrokeWidth: 0.009 }
         : { text: 'テキスト', fontSize: 0.04, fontColor: '#dc2626', textStrokeColor: '#ffffff', textStrokeWidth: 0.009 },
     }
-    setOverlays(prev => [...prev, newOverlay])
 
-    // Add clip to an available overlay track (prefer last track = Overlay 4)
+    // Find available overlay track (prefer last track = Overlay 4)
     const tracks = getTracks()
     const overlayTracks = tracks.filter(t => t.type === 'overlay')
     const overlayTrack = [...overlayTracks].reverse().find(t => t.clips.length === 0)
       || overlayTracks.at(-1)
-    if (overlayTrack) {
-      const clipDuration = Math.min(5, recording?.duration || 5)
-      addClip(overlayTrack.id, {
-        trackId: overlayTrack.id,
-        type: type,
-        startTime: currentTime,
-        duration: clipDuration,
-        sourceOffset: 0,
-        sourceFileId: newOverlay.id,
-        cutRegions: [],
-        properties: {},
-      })
+    if (!overlayTrack) return
+
+    const clipDuration = Math.min(5, recording?.duration || 5)
+    const clipData: Omit<ClipData, 'id'> = {
+      trackId: overlayTrack.id,
+      type: type,
+      startTime: currentTime,
+      duration: clipDuration,
+      sourceOffset: 0,
+      sourceFileId: newOverlay.id,
+      cutRegions: [],
+      properties: {},
     }
+
+    commandExecute(new AddOverlayCommand(
+      newOverlay, clipData, overlayTrack.id,
+      setOverlays, addClip, removeClip, findClipBySourceFileId,
+    ))
   }
 
   const deleteSelectedOverlay = () => {
-    if (selectedId) {
-      // Remove corresponding timeline clip (matched by sourceFileId)
-      const tracks = getTracks()
-      for (const track of tracks) {
-        const clip = track.clips.find(c => c.sourceFileId === selectedId)
-        if (clip) {
-          removeClip(clip.id)
-          break
-        }
-      }
-      setOverlays(prev => prev.filter(o => o.id !== selectedId))
-      setSelectedId(null)
+    if (!selectedId) return
+    const overlay = overlays.find(o => o.id === selectedId)
+    if (!overlay) return
+
+    const clipSnapshot = findClipBySourceFileId(selectedId)
+    commandExecute(new RemoveOverlayCommand(
+      { ...overlay },
+      clipSnapshot ? { ...clipSnapshot } : null,
+      setOverlays, addClip, removeClip,
+    ))
+    setSelectedId(null)
+  }
+
+  const handleOverlayDragEnd = (id: string, before: Partial<Overlay>) => {
+    const current = overlays.find(o => o.id === id)
+    if (!current) return
+    const newState: Partial<Overlay> = {
+      x: current.x, y: current.y,
+      width: current.width, height: current.height,
     }
+    if (before.properties) {
+      newState.properties = { ...current.properties }
+    }
+    // Don't execute — state is already applied. Register for undo only.
+    commandRecord(new UpdateOverlayCommand(id, before, newState, setOverlays))
+  }
+
+  const handlePropertyCommit = (id: string, oldProperties: ClipProperties, newProperties: ClipProperties) => {
+    commandRecord(new UpdateOverlayCommand(
+      id,
+      { properties: oldProperties },
+      { properties: newProperties },
+      setOverlays,
+    ))
   }
 
   const handleSave = async () => {
@@ -657,6 +703,8 @@ useEffect(() => {
         })
         console.log('✅ Audio clip added to timeline')
       }
+
+      commandClear()
     } catch (error) {
       console.error('Failed to handle recording:', error)
       showAlert('エラー', '録画の処理に失敗しました')
@@ -687,7 +735,20 @@ useEffect(() => {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
-      
+
+      // Undo: Cmd+Z (Mac) / Ctrl+Z
+      if ((e.metaKey || e.ctrlKey) && e.code === 'KeyZ' && !e.shiftKey) {
+        e.preventDefault()
+        commandUndo()
+        return
+      }
+      // Redo: Cmd+Shift+Z (Mac) / Ctrl+Shift+Z or Ctrl+Y
+      if ((e.metaKey || e.ctrlKey) && ((e.shiftKey && e.code === 'KeyZ') || e.code === 'KeyY')) {
+        e.preventDefault()
+        commandRedo()
+        return
+      }
+
       switch (e.code) {
         case 'Space':
           e.preventDefault()
@@ -701,7 +762,11 @@ useEffect(() => {
           } else if (selectedClipId) {
             const clip = getClip(selectedClipId)
             if (clip && clip.type === 'cut') {
-              removeClip(selectedClipId)
+              commandExecute(new RemoveClipCommand(
+                { ...clip } as ClipData,
+                addClip as (trackId: string, clip: Omit<ClipData, 'id'>) => void,
+                removeClip,
+              ))
               selectClip(null)
             }
           }
@@ -768,8 +833,10 @@ useEffect(() => {
     const maxDuration = recording?.duration || 10
     const clipDuration = Math.min(2, maxDuration - currentTime)
     if (clipDuration <= 0) return
-    addClip(cutTrack.id, {
-      trackId: cutTrack.id,
+    const trackId = cutTrack.id
+    const existingIds = new Set(cutTrack.clips.map(c => c.id))
+    addClip(trackId, {
+      trackId,
       type: 'cut',
       startTime: currentTime,
       duration: clipDuration,
@@ -778,6 +845,18 @@ useEffect(() => {
       cutRegions: [],
       properties: {},
     })
+    // Find the newly created clip and record for undo
+    const updatedTrack = getTracks().find(t => t.id === trackId)
+    const newClip = updatedTrack?.clips.find(c => !existingIds.has(c.id))
+    if (newClip) {
+      const snapshot = { ...newClip, properties: newClip.properties || {} }
+      commandRecord({
+        description: 'Add cut region',
+        execute() { addClip(trackId, snapshot) },
+        undo() { removeClip(snapshot.id) },
+        redo() { addClip(trackId, snapshot) },
+      })
+    }
   }
 
   const formatTime = (seconds: number) => {
@@ -855,6 +934,22 @@ useEffect(() => {
         >
           <Save className="w-4 h-4" />
           {isSaving ? '保存中...' : '保存'}
+        </button>
+        <button
+          onClick={commandUndo}
+          disabled={!canUndo}
+          className="flex items-center gap-1 px-2 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded text-sm disabled:opacity-30 disabled:cursor-not-allowed"
+          title="元に戻す (⌘Z)"
+        >
+          <Undo2 className="w-4 h-4" />
+        </button>
+        <button
+          onClick={commandRedo}
+          disabled={!canRedo}
+          className="flex items-center gap-1 px-2 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded text-sm disabled:opacity-30 disabled:cursor-not-allowed"
+          title="やり直す (⌘⇧Z)"
+        >
+          <Redo2 className="w-4 h-4" />
         </button>
         {!videoId && (
           <>
@@ -956,6 +1051,7 @@ useEffect(() => {
                       videoHeight={nativeVideoHeight}
                       onSelect={setSelectedId}
                       onUpdate={handleOverlayUpdate}
+                      onDragEnd={handleOverlayDragEnd}
                     />
                   )}
                 </div>
@@ -980,6 +1076,7 @@ useEffect(() => {
             <PropertyEditor
               overlay={overlays.find(o => o.id === selectedId)!}
               onUpdate={handleOverlayUpdate}
+              onCommit={handlePropertyCommit}
             />
           )}
         </div>
@@ -1136,17 +1233,31 @@ useEffect(() => {
           }}
           onTimeChange={setCurrentTime}
           onClipMove={(clipId, newStartTime, newTrackId) => {
-            if (newTrackId) {
-              const clip = getClip(clipId)
-              if (clip && clip.trackId !== newTrackId) {
-                moveClip(clipId, newTrackId, newStartTime)
-                return
-              }
+            const clip = getClip(clipId)
+            if (!clip) return
+            if (newTrackId && clip.trackId !== newTrackId) {
+              const oldTrackId = clip.trackId
+              const oldStartTime = clip.startTime
+              moveClip(clipId, newTrackId, newStartTime)
+              commandRecord({
+                description: 'Move clip to track',
+                execute() {},
+                undo() { moveClip(clipId, oldTrackId, oldStartTime) },
+                redo() { moveClip(clipId, newTrackId, newStartTime) },
+              })
+              return
             }
+            const oldStartTime = clip.startTime
             updateClip(clipId, { startTime: newStartTime })
+            commandRecord(new MoveClipCommand(clipId, oldStartTime, newStartTime, updateClip))
           }}
           onClipTrim={(clipId, newStartTime, newDuration) => {
+            const clip = getClip(clipId)
+            if (!clip) return
+            const oldStartTime = clip.startTime
+            const oldDuration = clip.duration
             updateClip(clipId, { startTime: newStartTime, duration: newDuration })
+            commandRecord(new TrimClipCommand(clipId, oldStartTime, oldDuration, newStartTime, newDuration, updateClip))
           }}
           onZoomChange={setZoom}
         />
