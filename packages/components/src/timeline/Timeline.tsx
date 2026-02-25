@@ -42,7 +42,7 @@ export function Timeline({
 }: TimelineProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const trackRefs = useRef<Map<string, HTMLDivElement>>(new Map())
-  const [scrollLeft, setScrollLeft] = useState(0)
+  const [, setScrollLeft] = useState(0)
   const [dragState, setDragState] = useState<{
     mode: DragMode
     clipId: string
