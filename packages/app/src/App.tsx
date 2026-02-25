@@ -302,7 +302,8 @@ function Editor() {
             let waveformPeaks: number[] = []
             try {
               waveformPeaks = await extractWaveformPeaks(blob)
-            } catch (err) {
+            } catch {
+              // Waveform extraction is optional
             }
             addClip(audioTrack.id, {
               trackId: audioTrack.id,
@@ -328,7 +329,7 @@ function Editor() {
       commandClear()
       setIsLoading(false)
     }
-  }, [currentProject, addTrack, addClip, resetTimeline, commandClear])
+  }, [currentProject, addTrack, addClip, resetTimeline, commandClear, getTracks, height, width])
 
 useEffect(() => {
     Recorder.getAudioDevices().then(devices => {
@@ -382,6 +383,7 @@ useEffect(() => {
     return () => {
       if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current)
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- autosave triggers only on history/project changes, not on data content
   }, [historyLength, currentIndex, currentProject, videoId])
 
   const handleOverlayUpdate = (id: string, updates: Partial<Overlay>) => {
@@ -613,7 +615,8 @@ useEffect(() => {
         let waveformPeaks: number[] = []
         try {
           waveformPeaks = await extractWaveformPeaks(result.blob)
-        } catch (err) {
+        } catch {
+          // Waveform extraction is optional
         }
         addClip(audioTrack.id, {
           trackId: audioTrack.id,
@@ -628,6 +631,35 @@ useEffect(() => {
       }
 
       commandClear()
+
+      // Save project immediately after recording
+      try {
+        await saveRecordingBlob(currentProject.id, result.blob)
+        const currentTimeline = getTracks()
+        const overlayData: OverlayData[] = overlays.map(o => ({
+          id: o.id,
+          type: o.type as 'rect' | 'arrow' | 'text',
+          x: o.x,
+          y: o.y,
+          width: o.width,
+          height: o.height,
+          properties: o.properties,
+        }))
+        await saveEditData(currentProject.id, {
+          projectId: currentProject.id,
+          timeline: {
+            totalDuration: timeline.totalDuration,
+            tracks: currentTimeline,
+            fps: timeline.fps,
+          },
+          overlays: overlayData,
+          videoDuration: result.duration,
+          overlayCoordSpace: 'ratio' as const,
+          cropRegion: cropRegion,
+        })
+      } catch (saveError) {
+        console.error('Failed to save after recording:', saveError)
+      }
     } catch (error) {
       console.error('Failed to handle recording:', error)
       showAlert('エラー', '録画の処理に失敗しました')
@@ -707,6 +739,7 @@ useEffect(() => {
     
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Zustand actions are stable refs; only re-bind on selectedId/fps change
   }, [selectedId, fps])
 
   // Map each overlay ID to its overlay track index (lower = bottom, higher = top)
@@ -722,6 +755,7 @@ useEffect(() => {
       idx++
     }
     return order
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- timeline.tracks triggers re-computation when tracks change
   }, [getTracks, timeline.tracks])
 
   // Overlays sorted by track position for consistent z-order rendering
@@ -767,6 +801,7 @@ useEffect(() => {
       }
     }
     return timings
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- timeline.tracks triggers re-computation when tracks change
   }, [getTracks, timeline.tracks])
 
   // Derive cut regions from Cut track clips
@@ -775,6 +810,7 @@ useEffect(() => {
     const cutTrack = tracks.find(t => t.type === 'cut')
     if (!cutTrack) return []
     return cutTrack.clips.map(c => ({ start: c.startTime, end: c.startTime + c.duration }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- timeline.tracks triggers re-computation when tracks change
   }, [getTracks, timeline.tracks])
 
   const addCutRegion = () => {

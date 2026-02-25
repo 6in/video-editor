@@ -396,7 +396,7 @@ async function renderArrowToPNG(
 
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
-      blob ? resolve(blob) : reject(new Error('Failed to render arrow to PNG'))
+      if (blob) { resolve(blob) } else { reject(new Error('Failed to render arrow to PNG')) }
     }, 'image/png')
   })
 }
