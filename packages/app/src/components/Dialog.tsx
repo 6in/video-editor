@@ -34,7 +34,7 @@ export function Dialog({
     if (!open) return
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onCancel ? onCancel() : onConfirm()
+        if (onCancel) { onCancel() } else { onConfirm() }
       }
     }
     window.addEventListener('keydown', handleKeyDown)

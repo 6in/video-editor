@@ -26,7 +26,6 @@ export function CanvasPreview({
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const animationRef = useRef<number | undefined>(undefined)
   const lastTimeRef = useRef<number>(0)
-  const isInitialLoadRef = useRef(false)
   const isSkippingRef = useRef(false)
 
   const drawFrame = useCallback(() => {

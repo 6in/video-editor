@@ -281,7 +281,7 @@ async function renderArrowToPNG(
   const x2Px = (overlay.x + (p.x2 ?? overlay.width)) * videoWidth
   const y2Px = (overlay.y + (p.y2 ?? overlay.height)) * videoHeight
 
-  const lineWidth = Math.round((p.arrowWidth || 0.005) * videoWidth)
+  const lineWidth = Math.round((p.arrowWidth || 0.0035) * videoWidth)
   const color = p.arrowColor || '#ffffff'
 
   ctx.strokeStyle = color
@@ -291,7 +291,7 @@ async function renderArrowToPNG(
   ctx.lineJoin = 'round'
 
   const angle = Math.atan2(y2Px - y1Px, x2Px - x1Px)
-  const headLength = Math.max(25, lineWidth * 7)
+  const headLength = Math.max(18, lineWidth * 5)
   const headAngle = Math.PI / 7
   const indentFactor = 0.7
 
@@ -349,7 +349,7 @@ async function renderArrowToPNG(
 
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
-      blob ? resolve(blob) : reject(new Error('Failed to render arrow to PNG'))
+      if (blob) { resolve(blob) } else { reject(new Error('Failed to render arrow to PNG')) }
     }, 'image/png')
   })
 }

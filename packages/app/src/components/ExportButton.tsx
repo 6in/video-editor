@@ -92,8 +92,9 @@ export function ExportButton({
       }
 
       const ext = type === 'mp4' ? 'mp4' : 'gif'
+      const timestamp = Date.now() // eslint-disable-line react-hooks/purity -- called in event handler, not during render
       exportedBlobRef.current = blob
-      exportedFileNameRef.current = `export-${Date.now()}.${ext}`
+      exportedFileNameRef.current = `export-${timestamp}.${ext}`
       triggerDownload(blob, exportedFileNameRef.current)
       resetProgress()
 
