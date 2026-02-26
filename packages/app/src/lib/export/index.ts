@@ -31,6 +31,8 @@ export interface ExportOptions {
   videoHeight: number
   duration: number
   cropRegion?: CropRegionParam | null
+  scale?: number
+  signal?: AbortSignal
   onProgress: (progress: ExportProgress) => void
 }
 
@@ -38,18 +40,18 @@ export async function exportVideo(
   ffmpeg: FFmpeg,
   options: ExportOptions
 ): Promise<Blob> {
-  const { videoBlob, overlays, overlayTimings, cutRegions, videoWidth, videoHeight, duration, cropRegion, onProgress } = options
+  const { videoBlob, overlays, overlayTimings, cutRegions, videoWidth, videoHeight, duration, cropRegion, scale, signal, onProgress } = options
   const hasCuts = cutRegions && cutRegions.length > 0
 
   try {
     onProgress({ phase: 'loading', progress: 0, message: '動画を読み込んでいます...' })
 
-    await ffmpeg.writeFile('input.webm', await fetchFile(videoBlob))
+    await ffmpeg.writeFile('input.webm', await fetchFile(videoBlob), { signal })
 
     const hasTextOverlay = overlays.some(o => o.type === 'text')
     if (hasTextOverlay) {
       const fontData = await fetchFile(`${import.meta.env.BASE_URL}fonts/NotoSansJP-Regular.otf`)
-      await ffmpeg.writeFile('font.ttf', fontData)
+      await ffmpeg.writeFile('font.ttf', fontData, { signal })
     }
 
     onProgress({ phase: 'processing', progress: 10, message: 'フィルターを構築中...' })
@@ -59,11 +61,12 @@ export async function exportVideo(
 
     let args: string[]
     if (hasCuts) {
-      args = buildCutArgs(overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings, cutRegions, undefined, cropRegion).args
+      args = buildCutArgs(overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings, cutRegions, undefined, cropRegion, scale).args
     } else {
       args = buildFFmpegArgs(overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings).args
     }
     args = appendCropFilter(args, cropRegion, videoWidth, videoHeight)
+    args = appendScaleFilter(args, scale, videoWidth, videoHeight, cropRegion)
 
     onProgress({ phase: 'processing', progress: 20, message: 'エンコード中...' })
 
@@ -94,7 +97,7 @@ export async function exportVideo(
       '-c:a', 'aac',
       '-y',
       'output.mp4',
-    ])
+    ], undefined, { signal })
 
     onProgress({ phase: 'processing', progress: 95, message: '完了処理中...' })
 
@@ -124,6 +127,8 @@ export interface GifExportOptions {
   duration: number
   fps?: number
   cropRegion?: CropRegionParam | null
+  scale?: number
+  signal?: AbortSignal
   onProgress: (progress: ExportProgress) => void
 }
 
@@ -131,18 +136,18 @@ export async function exportGif(
   ffmpeg: FFmpeg,
   options: GifExportOptions
 ): Promise<Blob> {
-  const { videoBlob, overlays, overlayTimings, cutRegions, videoWidth, videoHeight, duration, fps = 10, cropRegion, onProgress } = options
+  const { videoBlob, overlays, overlayTimings, cutRegions, videoWidth, videoHeight, duration, fps = 10, cropRegion, scale, signal, onProgress } = options
   const hasCuts = cutRegions && cutRegions.length > 0
 
   try {
     onProgress({ phase: 'loading', progress: 0, message: '動画を読み込んでいます...' })
 
-    await ffmpeg.writeFile('input.webm', await fetchFile(videoBlob))
+    await ffmpeg.writeFile('input.webm', await fetchFile(videoBlob), { signal })
 
     const hasTextOverlay = overlays.some(o => o.type === 'text')
     if (hasTextOverlay) {
       const fontData = await fetchFile(`${import.meta.env.BASE_URL}fonts/NotoSansJP-Regular.otf`)
-      await ffmpeg.writeFile('font.ttf', fontData)
+      await ffmpeg.writeFile('font.ttf', fontData, { signal })
     }
 
     onProgress({ phase: 'processing', progress: 10, message: 'フィルターを構築中...' })
@@ -152,10 +157,11 @@ export async function exportGif(
 
     let gifArgs: string[]
     if (hasCuts) {
-      gifArgs = buildCutArgs(overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings, cutRegions, { fps }, cropRegion).args
+      gifArgs = buildCutArgs(overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings, cutRegions, { fps }, cropRegion, scale).args
     } else {
       let args = buildFFmpegArgs(overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings).args
       args = appendCropFilter(args, cropRegion, videoWidth, videoHeight)
+      args = appendScaleFilter(args, scale, videoWidth, videoHeight, cropRegion)
       gifArgs = buildGifArgs(args, fps)
     }
 
@@ -185,7 +191,7 @@ export async function exportGif(
       ...gifArgs,
       '-y',
       'output.gif',
-    ])
+    ], undefined, { signal })
 
     onProgress({ phase: 'processing', progress: 95, message: '完了処理中...' })
 
@@ -241,6 +247,47 @@ function appendCropFilter(
   } else {
     // No filter: add -vf with crop
     result.push('-vf', cropStr)
+  }
+
+  return result
+}
+
+/**
+ * Append scale filter to already-built FFmpeg args.
+ * Scale is applied AFTER crop so it resizes the final output dimensions.
+ * Computes absolute pixel values to avoid FFmpeg expression parsing issues.
+ * Ensures even dimensions (required by H.264).
+ */
+function appendScaleFilter(
+  args: string[],
+  scale: number | undefined,
+  videoWidth: number,
+  videoHeight: number,
+  cropRegion?: CropRegionParam | null,
+): string[] {
+  if (!scale || scale === 1) return args
+
+  const effectiveW = cropRegion ? Math.round(cropRegion.width * videoWidth) : videoWidth
+  const effectiveH = cropRegion ? Math.round(cropRegion.height * videoHeight) : videoHeight
+  const scaledW = Math.round(effectiveW * scale / 2) * 2
+  const scaledH = Math.round(effectiveH * scale / 2) * 2
+  const scaleStr = `scale=${scaledW}:${scaledH}`
+
+  const result = [...args]
+
+  const fcIdx = result.indexOf('-filter_complex')
+  const vfIdx = result.indexOf('-vf')
+
+  if (fcIdx >= 0) {
+    result[fcIdx + 1] = result[fcIdx + 1].replace(
+      /\[out\]$/,
+      `,${scaleStr}[out]`
+    )
+  } else if (vfIdx >= 0) {
+    const vf = result[vfIdx + 1]
+    result[vfIdx + 1] = vf === 'null' ? scaleStr : `${vf},${scaleStr}`
+  } else {
+    result.push('-vf', scaleStr)
   }
 
   return result
@@ -627,6 +674,7 @@ function buildCutArgs(
   cutRegions: CutRegion[],
   gifOptions?: { fps: number },
   cropRegion?: CropRegionParam | null,
+  scale?: number,
 ): { args: string[] } {
   let cropFilter = ''
   if (cropRegion) {
@@ -636,6 +684,11 @@ function buildCutArgs(
     const cy = Math.round(cropRegion.y * videoHeight)
     cropFilter = `crop=${cw}:${ch}:${cx}:${cy}`
   }
+  const effectiveW = cropRegion ? Math.round(cropRegion.width * videoWidth) : videoWidth
+  const effectiveH = cropRegion ? Math.round(cropRegion.height * videoHeight) : videoHeight
+  const scaleFilter = (scale && scale !== 1)
+    ? `scale=${Math.round(effectiveW * scale / 2) * 2}:${Math.round(effectiveH * scale / 2) * 2}`
+    : ''
   const segments = getKeepSegments(cutRegions, duration)
   const n = segments.length
   const isGif = !!gifOptions
@@ -704,6 +757,7 @@ function buildCutArgs(
     }
     const allSimple = [...simpleFilters]
     if (cropFilter) allSimple.push(cropFilter)
+    if (scaleFilter) allSimple.push(scaleFilter)
     const baseFilters = allSimple.length > 0 ? allSimple.join(',') : 'null'
     if (isGif) {
       const gifFilter = baseFilters === 'null' ? palettePart : `${baseFilters},${palettePart}`
@@ -745,11 +799,10 @@ function buildCutArgs(
     }
     flushSimple()
 
-    // Append crop if needed
-    if (cropFilter) {
-      simpleBuffer.push(cropFilter)
-      flushSimple()
-    }
+    // Append crop and scale if needed
+    if (cropFilter) simpleBuffer.push(cropFilter)
+    if (scaleFilter) simpleBuffer.push(scaleFilter)
+    if (simpleBuffer.length > 0) flushSimple()
 
     // Final label
     const lastLabel = isGif ? 'pre' : 'out'
