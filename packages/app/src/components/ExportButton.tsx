@@ -1,10 +1,19 @@
 import { useState, useRef } from 'react'
-import { Loader2, Film, Image } from 'lucide-react'
+import { Loader2, Film, Image, X } from 'lucide-react'
 import { loadFFmpeg } from '@/lib/ffmpeg'
 import { exportVideo, exportGif, type ExportProgress, type OverlayTiming } from '@/lib/export'
 import type { Overlay } from '@/components/OverlayEditor/types'
 import type { CutRegion } from '@/lib/cut-regions'
 import type { CropRegion } from '@/types'
+
+const SCALE_OPTIONS = [
+  { label: '50%', value: 0.5 },
+  { label: '75%', value: 0.75 },
+  { label: '100%', value: 1 },
+  { label: '125%', value: 1.25 },
+  { label: '150%', value: 1.5 },
+  { label: '200%', value: 2 },
+]
 
 export interface ExportButtonProps {
   videoBlob: Blob | null
@@ -42,8 +51,10 @@ export function ExportButton({
 }: ExportButtonProps) {
   const [progress, setProgress] = useState<ExportProgress | null>(null)
   const [exportType, setExportType] = useState<'mp4' | 'gif' | null>(null)
+  const [scale, setScale] = useState(1)
   const exportedBlobRef = useRef<Blob | null>(null)
   const exportedFileNameRef = useRef<string>('')
+  const abortControllerRef = useRef<AbortController | null>(null)
   const isExporting = progress !== null && progress.phase !== 'complete' && progress.phase !== 'error'
   const isDisabled = !videoBlob || isExporting
 
@@ -52,6 +63,9 @@ export function ExportButton({
 
     exportedBlobRef.current = null
     exportedFileNameRef.current = ''
+
+    const controller = new AbortController()
+    abortControllerRef.current = controller
 
     try {
       setExportType(type)
@@ -74,6 +88,8 @@ export function ExportButton({
           videoHeight,
           duration,
           cropRegion,
+          scale,
+          signal: controller.signal,
           onProgress: setProgress,
         })
       } else {
@@ -87,12 +103,14 @@ export function ExportButton({
           duration,
           fps: 10,
           cropRegion,
+          scale,
+          signal: controller.signal,
           onProgress: setProgress,
         })
       }
 
       const ext = type === 'mp4' ? 'mp4' : 'gif'
-      const timestamp = Date.now() // eslint-disable-line react-hooks/purity -- called in event handler, not during render
+      const timestamp = Date.now()
       exportedBlobRef.current = blob
       exportedFileNameRef.current = `export-${timestamp}.${ext}`
       triggerDownload(blob, exportedFileNameRef.current)
@@ -100,13 +118,23 @@ export function ExportButton({
 
       onExportComplete?.(blob, type)
     } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        resetProgress()
+        return
+      }
       console.error('Export failed:', error)
       setProgress({
         phase: 'error',
         progress: 0,
         message: `エキスポートに失敗しました: ${error}`,
       })
+    } finally {
+      abortControllerRef.current = null
     }
+  }
+
+  const handleCancel = () => {
+    abortControllerRef.current?.abort()
   }
 
   const resetProgress = () => {
@@ -118,7 +146,20 @@ export function ExportButton({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex gap-2">
+      <div className="flex items-center gap-2">
+        <select
+          value={scale}
+          onChange={(e) => setScale(Number(e.target.value))}
+          disabled={isExporting}
+          className="px-2 py-2 rounded-lg bg-gray-700 text-gray-200 text-sm border border-gray-600 disabled:opacity-50"
+        >
+          {SCALE_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+
         <button
           onClick={() => handleExport('mp4')}
           disabled={isDisabled}
@@ -184,14 +225,25 @@ export function ExportButton({
             </div>
 
             {(progress.phase === 'loading' || progress.phase === 'processing') && (
-              <div className="w-full bg-gray-600 rounded-full h-2.5 overflow-hidden">
-                <div
-                  className={`h-full transition-all duration-300 ${
-                    exportType === 'gif' ? 'bg-purple-500' : 'bg-green-500'
-                  }`}
-                  style={{ width: `${progress.progress}%` }}
-                />
-              </div>
+              <>
+                <div className="w-full bg-gray-600 rounded-full h-2.5 overflow-hidden">
+                  <div
+                    className={`h-full transition-all duration-300 ${
+                      exportType === 'gif' ? 'bg-purple-500' : 'bg-green-500'
+                    }`}
+                    style={{ width: `${progress.progress}%` }}
+                  />
+                </div>
+                <div className="flex justify-end mt-3">
+                  <button
+                    onClick={handleCancel}
+                    className="flex items-center gap-1.5 px-4 py-1.5 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded text-sm transition-colors"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    キャンセル
+                  </button>
+                </div>
+              </>
             )}
 
             {progress.phase === 'error' && (
