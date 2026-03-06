@@ -94,7 +94,7 @@ export async function exportVideo(
 
     let args: string[]
     if (hasCuts) {
-      args = buildCutArgs(overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings, cutRegions, undefined, cropRegion, scale).args
+      args = buildCutArgs(overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings, cutRegions, undefined, cropRegion, hasAudio).args
     } else {
       args = buildFFmpegArgs(overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings).args
     }
@@ -127,10 +127,21 @@ export async function exportVideo(
       ...args,
       '-c:v', 'libx264',
       '-preset', 'ultrafast',
-      '-c:a', 'aac',
-      '-y',
-      'output.mp4',
-    ], undefined, { signal })
+    ]
+    
+    // Only add audio codec options if input has audio
+    if (hasAudio) {
+      execArgs.push(
+        '-c:a', 'aac',
+        '-b:a', '192k',
+        '-ar', '48000',
+        '-ac', '2'
+      )
+    }
+    
+    execArgs.push('-y', 'output.mp4')
+
+    await ffmpeg.exec(execArgs)
 
     onProgress({ phase: 'processing', progress: 95, message: '完了処理中...' })
 
@@ -193,7 +204,7 @@ export async function exportGif(
 
     let gifArgs: string[]
     if (hasCuts) {
-      gifArgs = buildCutArgs(overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings, cutRegions, { fps }, cropRegion, scale).args
+      gifArgs = buildCutArgs(overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings, cutRegions, { fps }, cropRegion, hasAudio).args
     } else {
       let args = buildFFmpegArgs(overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings).args
       args = appendCropFilter(args, cropRegion, videoWidth, videoHeight)
@@ -710,7 +721,7 @@ function buildCutArgs(
   cutRegions: CutRegion[],
   gifOptions?: { fps: number },
   cropRegion?: CropRegionParam | null,
-  scale?: number,
+  hasAudio: boolean = true,
 ): { args: string[] } {
   let cropFilter = ''
   if (cropRegion) {
