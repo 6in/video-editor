@@ -34,6 +34,36 @@ export interface ExportOptions {
   onProgress: (progress: ExportProgress) => void
 }
 
+/**
+ * Detect if input video has an audio stream by parsing FFmpeg logs
+ */
+async function detectAudioStream(ffmpeg: FFmpeg, inputFileName: string): Promise<boolean> {
+  const logMessages: string[] = []
+  const logHandler = ({ message }: { message: string }) => {
+    logMessages.push(message)
+  }
+
+  ffmpeg.on('log', logHandler)
+
+  try {
+    // Run ffmpeg to probe input (will "fail" but output stream info)
+    await ffmpeg.exec(['-i', inputFileName, '-f', 'null', '-'])
+  } catch (error) {
+    // Expected to fail, we just want the log output
+  }
+
+  ffmpeg.off('log', logHandler)
+
+  // Parse log messages to detect audio stream
+  // Look for patterns like "Stream #0:1(eng): Audio:" or "Stream #0:X: Audio:"
+  const hasAudio = logMessages.some(msg =>
+    msg.includes('Audio:') && msg.includes('Stream #0:')
+  )
+
+  console.log(`[Audio Detection] ${inputFileName}: ${hasAudio ? 'HAS' : 'NO'} audio`)
+  return hasAudio
+}
+
 export async function exportVideo(
   ffmpeg: FFmpeg,
   options: ExportOptions
@@ -45,6 +75,9 @@ export async function exportVideo(
     onProgress({ phase: 'loading', progress: 0, message: '動画を読み込んでいます...' })
 
     await ffmpeg.writeFile('input.webm', await fetchFile(videoBlob))
+
+    // Detect if input has audio stream
+    const hasAudio = await detectAudioStream(ffmpeg, 'input.webm')
 
     const hasTextOverlay = overlays.some(o => o.type === 'text')
     if (hasTextOverlay) {
@@ -59,7 +92,7 @@ export async function exportVideo(
 
     let args: string[]
     if (hasCuts) {
-      args = buildCutArgs(overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings, cutRegions, undefined, cropRegion).args
+      args = buildCutArgs(overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings, cutRegions, undefined, cropRegion, hasAudio).args
     } else {
       args = buildFFmpegArgs(overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings).args
     }
@@ -86,15 +119,26 @@ export async function exportVideo(
       }
     })
 
-    await ffmpeg.exec([
+    const execArgs = [
       '-i', 'input.webm',
       ...args,
       '-c:v', 'libx264',
       '-preset', 'ultrafast',
-      '-c:a', 'aac',
-      '-y',
-      'output.mp4',
-    ])
+    ]
+    
+    // Only add audio codec options if input has audio
+    if (hasAudio) {
+      execArgs.push(
+        '-c:a', 'aac',
+        '-b:a', '192k',
+        '-ar', '48000',
+        '-ac', '2'
+      )
+    }
+    
+    execArgs.push('-y', 'output.mp4')
+
+    await ffmpeg.exec(execArgs)
 
     onProgress({ phase: 'processing', progress: 95, message: '完了処理中...' })
 
@@ -139,6 +183,9 @@ export async function exportGif(
 
     await ffmpeg.writeFile('input.webm', await fetchFile(videoBlob))
 
+    // Detect if input has audio stream (not used for GIF but affects filter building)
+    const hasAudio = await detectAudioStream(ffmpeg, 'input.webm')
+
     const hasTextOverlay = overlays.some(o => o.type === 'text')
     if (hasTextOverlay) {
       const fontData = await fetchFile(`${import.meta.env.BASE_URL}fonts/NotoSansJP-Regular.otf`)
@@ -152,7 +199,7 @@ export async function exportGif(
 
     let gifArgs: string[]
     if (hasCuts) {
-      gifArgs = buildCutArgs(overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings, cutRegions, { fps }, cropRegion).args
+      gifArgs = buildCutArgs(overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings, cutRegions, { fps }, cropRegion, hasAudio).args
     } else {
       let args = buildFFmpegArgs(overlays, arrowFiles, videoWidth, videoHeight, duration, overlayTimings).args
       args = appendCropFilter(args, cropRegion, videoWidth, videoHeight)
@@ -627,6 +674,7 @@ function buildCutArgs(
   cutRegions: CutRegion[],
   gifOptions?: { fps: number },
   cropRegion?: CropRegionParam | null,
+  hasAudio: boolean = true,
 ): { args: string[] } {
   let cropFilter = ''
   if (cropRegion) {
@@ -653,13 +701,14 @@ function buildCutArgs(
   for (let i = 0; i < n; i++) {
     const seg = segments[i]
     parts.push(`[0:v]trim=${seg.start}:${seg.end},setpts=PTS-STARTPTS[v${i}]`)
-    if (!isGif) {
+    // Only process audio if input has audio and not outputting GIF
+    if (!isGif && hasAudio) {
       parts.push(`[0:a]atrim=${seg.start}:${seg.end},asetpts=PTS-STARTPTS[a${i}]`)
     }
   }
 
   // 2. Concat segments
-  if (isGif) {
+  if (isGif || !hasAudio) {
     const inputs = segments.map((_, i) => `[v${i}]`).join('')
     parts.push(`${inputs}concat=n=${n}:v=1:a=0[cv]`)
   } else {
@@ -764,7 +813,7 @@ function buildCutArgs(
 
   const filterComplex = parts.join(';')
 
-  if (isGif) {
+  if (isGif || !hasAudio) {
     return { args: [...inputArgs, '-filter_complex', filterComplex, '-map', '[out]'] }
   }
   return { args: [...inputArgs, '-filter_complex', filterComplex, '-map', '[out]', '-map', '[ca]'] }

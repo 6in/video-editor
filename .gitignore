@@ -45,3 +45,5 @@ public/fonts/*.ttf
 
 .playwright-mcp/
 work/
+
+.serena/

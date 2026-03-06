@@ -24,6 +24,7 @@ export class Exporter {
     private fontPath: string = '';
     private width: number;
     private height: number;
+    private inputHasAudio: Map<number, boolean> = new Map(); // Track which inputs have audio
 
     constructor(
         projectId: string,
@@ -103,6 +104,39 @@ export class Exporter {
         this.fontPath = await loadFontToFFmpeg(this.ffmpeg);
     }
 
+    /**
+     * Detect if a video input file has an audio stream
+     * @param inputIndex - The FFmpeg input index (0, 1, 2...)
+     * @returns Promise<boolean> - true if audio stream exists
+     */
+    private async detectAudioStream(inputIndex: number, fileName: string): Promise<boolean> {
+        // Capture FFmpeg log messages to detect audio streams
+        const logMessages: string[] = [];
+        const logHandler = ({ message }: { message: string }) => {
+            logMessages.push(message);
+        };
+
+        this.ffmpeg.on('log', logHandler);
+
+        try {
+            // Run ffmpeg -i to get stream information (will "fail" but output stream info)
+            await this.ffmpeg.exec(['-i', fileName, '-f', 'null', '-']);
+        } catch (error) {
+            // Expected to fail, we just want the log output
+        }
+
+        this.ffmpeg.off('log', logHandler);
+
+        // Parse log messages to detect audio stream
+        // Look for patterns like "Stream #0:1(eng): Audio:" or "Stream #X:Y: Audio:"
+        const hasAudio = logMessages.some(msg =>
+            msg.includes('Audio:') && msg.includes(`Stream #${inputIndex}:`)
+        );
+
+        console.log(`[Audio Detection] Input ${inputIndex} (${fileName}): ${hasAudio ? 'HAS' : 'NO'} audio`);
+        return hasAudio;
+    }
+
     private async processTimeline(timeline: Timeline, outputFileName: string): Promise<Blob> {
         // 1. Build Timeline Segments (handle gaps)
         const segments = buildTimelineSegments(timeline);
@@ -147,6 +181,11 @@ export class Exporter {
             const blob = await projectStore.getMediaFileBlob(this.projectId, id);
             const fileName = `vid_${inputCounter}.webm`;
             await this.ffmpeg.writeFile(fileName, await fetchFile(blob));
+            
+            // Detect if this input has audio
+            const hasAudio = await this.detectAudioStream(inputCounter, fileName);
+            this.inputHasAudio.set(inputCounter, hasAudio);
+            
             sourceIdToInputIndex.set(id, inputCounter);
             inputCounter++;
         }
@@ -168,11 +207,15 @@ export class Exporter {
         }
 
         // 4. Build Filter Complex
+        // Check if ANY input has audio
+        const hasAnyAudio = Array.from(this.inputHasAudio.values()).some(v => v);
+        
         const filterComplex = this.buildFilterComplex(
             segments,
             timeline,
             sourceIdToInputIndex,
-            arrowIdToInputIndex
+            arrowIdToInputIndex,
+            hasAnyAudio
         );
 
         // 5. Build Command
@@ -187,16 +230,25 @@ export class Exporter {
             args.push('-i', `arrow_${clip.id}.png`);
         }
 
+        args.push('-filter_complex', filterComplex);
+        args.push('-map', '[outv]');
+        
+        // Only map audio if inputs have audio
+        if (hasAnyAudio) {
+            args.push('-map', '[outa]');
+        }
+        
         args.push(
-            '-filter_complex', filterComplex,
-            '-map', '[outv]',
-            '-map', '[outa]',
             '-c:v', 'libx264',
-            '-preset', 'ultrafast', // fast encoding for browser
-            '-c:a', 'aac',
-            '-shortest',
-            outputFileName
+            '-preset', 'ultrafast' // fast encoding for browser
         );
+        
+        // Only add audio codec if we have audio
+        if (hasAnyAudio) {
+            args.push('-c:a', 'aac');
+        }
+        
+        args.push('-shortest', outputFileName);
 
         console.log('FFmpeg Args:', args);
 
@@ -219,7 +271,8 @@ export class Exporter {
         segments: TimelineSegment[],
         timeline: Timeline,
         sourceIdToInputIndex: Map<string, number>,
-        arrowIdToInputIndex: Map<string, number>
+        arrowIdToInputIndex: Map<string, number>,
+        hasAnyAudio: boolean
     ): string {
         const filters: string[] = [];
         const segmentOutputs: string[] = [];
@@ -240,8 +293,10 @@ export class Exporter {
             if (seg.type === 'gap') {
                 // Video gap: black color
                 filters.push(`color=c=black:s=${this.width}x${this.height}:d=${seg.duration}[${outV}]`);
-                // Audio gap: silence
-                filters.push(`anullsrc=r=44100:cl=stereo:d=${seg.duration}[${outA}]`);
+                // Audio gap: silence (only if we need audio)
+                if (hasAnyAudio) {
+                    filters.push(`anullsrc=r=44100:cl=stereo:d=${seg.duration}[${outA}]`);
+                }
             } else if (seg.type === 'video' && seg.clip) {
                 const inputIdx = sourceIdToInputIndex.get(seg.clip.sourceFileId);
 
@@ -262,10 +317,18 @@ export class Exporter {
                     `[${trimV}]scale=${this.width}:${this.height}:force_original_aspect_ratio=decrease,pad=${this.width}:${this.height}:(ow-iw)/2:(oh-ih)/2[${scaleV}]`
                 );
 
-                // Audio Trim
-                filters.push(
-                    `[${inputIdx}:a]atrim=start=${seg.clip.sourceOffset}:duration=${seg.duration},asetpts=PTS-STARTPTS[${outA}]`
-                );
+                // Audio Trim (only if this input has audio)
+                if (hasAnyAudio) {
+                    const inputHasAudio = this.inputHasAudio.get(inputIdx);
+                    if (inputHasAudio) {
+                        filters.push(
+                            `[${inputIdx}:a]atrim=start=${seg.clip.sourceOffset}:duration=${seg.duration},asetpts=PTS-STARTPTS[${outA}]`
+                        );
+                    } else {
+                        // No audio in this input, generate silence
+                        filters.push(`anullsrc=r=44100:cl=stereo:d=${seg.duration}[${outA}]`);
+                    }
+                }
 
                 // 2. Apply Overlays
                 // overlays are applied on top of [scaleV]
@@ -348,14 +411,22 @@ export class Exporter {
             }
 
             segmentOutputs.push(`[${outV}]`);
-            audioSegmentOutputs.push(`[${outA}]`);
+            if (hasAnyAudio) {
+                audioSegmentOutputs.push(`[${outA}]`);
+            }
         }
 
         // Concat
         const count = segments.length;
-        filters.push(
-            `${segmentOutputs.join('')}${audioSegmentOutputs.join('')} concat = n = ${count}: v = 1: a = 1[outv][outa]`
-        );
+        if (hasAnyAudio) {
+            filters.push(
+                `${segmentOutputs.join('')}${audioSegmentOutputs.join('')}concat=n=${count}:v=1:a=1[outv][outa]`
+            );
+        } else {
+            filters.push(
+                `${segmentOutputs.join('')}concat=n=${count}:v=1:a=0[outv]`
+            );
+        }
 
         return filters.join(';');
     }

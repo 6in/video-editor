@@ -25,6 +25,8 @@ export class Recorder {
   private pausedTime: number = 0
   private stream: MediaStream | null = null
   private audioStream: MediaStream | null = null
+  private mixedAudioContext: AudioContext | null = null
+  private mixedDestination: MediaStreamAudioDestinationNode | null = null
   private timeInterval: number | null = null
   private options: RecorderOptions
 
@@ -81,7 +83,12 @@ export class Recorder {
         this.stop()
       }
 
-      const tracks = [...this.stream.getTracks()]
+      const videoTracks = this.stream.getVideoTracks()
+      const audioTracks: MediaStreamTrack[] = []
+      const displayAudioTracks = this.stream.getAudioTracks()
+      if (displayAudioTracks.length > 0) {
+        audioTracks.push(...displayAudioTracks)
+      }
 
       if (deviceId !== null) {
         try {
@@ -89,13 +96,25 @@ export class Recorder {
             audio: deviceId ? { deviceId: { exact: deviceId } } : true,
             video: false,
           })
-          tracks.push(...this.audioStream.getTracks())
+          const micTracks = this.audioStream.getAudioTracks()
+          if (micTracks.length > 0) {
+            audioTracks.push(...micTracks)
+          }
         } catch {
           // Mic access denied, continue without audio
         }
       }
 
-      const combinedStream = new MediaStream(tracks)
+      const combinedStream = new MediaStream(videoTracks)
+
+      if (audioTracks.length === 1) {
+        combinedStream.addTrack(audioTracks[0])
+      } else if (audioTracks.length > 1) {
+        const mixedTrack = this.mixAudioTracks(audioTracks)
+        if (mixedTrack) {
+          combinedStream.addTrack(mixedTrack)
+        }
+      }
 
       const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
         ? 'video/webm;codecs=vp9'
@@ -212,9 +231,44 @@ export class Recorder {
       this.audioStream.getTracks().forEach(track => track.stop())
       this.audioStream = null
     }
+
+    if (this.mixedDestination) {
+      this.mixedDestination.stream.getTracks().forEach(track => track.stop())
+      this.mixedDestination = null
+    }
+
+    if (this.mixedAudioContext) {
+      this.mixedAudioContext.close().catch(() => {})
+      this.mixedAudioContext = null
+    }
     
     this.mediaRecorder = null
     this.chunks = []
+  }
+
+  private mixAudioTracks(audioTracks: MediaStreamTrack[]): MediaStreamTrack | null {
+    try {
+      const audioContext = new AudioContext({ sampleRate: 48000 })
+      const destination = audioContext.createMediaStreamDestination()
+
+      for (const track of audioTracks) {
+        const sourceStream = new MediaStream([track])
+        const source = audioContext.createMediaStreamSource(sourceStream)
+        source.connect(destination)
+      }
+
+      const mixedTrack = destination.stream.getAudioTracks()[0] || null
+      if (!mixedTrack) {
+        audioContext.close().catch(() => {})
+        return null
+      }
+
+      this.mixedAudioContext = audioContext
+      this.mixedDestination = destination
+      return mixedTrack
+    } catch {
+      return audioTracks[0] ?? null
+    }
   }
 }
 

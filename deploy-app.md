@@ -57,50 +57,50 @@ Cross-Origin-Embedder-Policy: require-corp
 ```nginx
 # --- /movie-editor/ 動画編集アプリ ---
 
-location /movie-editor/ {
-    alias /var/www/movie-editor/;
-    index index.html;
+    location /movie-editor/ {
+        alias /var/www/movie-editor/;
+        index index.html;
 
-    # COOP/COEP（SharedArrayBuffer に必須）
-    add_header Cross-Origin-Opener-Policy "same-origin" always;
-    add_header Cross-Origin-Embedder-Policy "require-corp" always;
+        # COOP/COEP（SharedArrayBuffer に必須）
+        add_header Cross-Origin-Opener-Policy "same-origin" always;
+        add_header Cross-Origin-Embedder-Policy "require-corp" always;
 
-    # SPA フォールバック
-    try_files $uri $uri/ /movie-editor/index.html;
-}
+        # SPA フォールバック
+        try_files $uri $uri/ /movie-editor/index.html;
+    }
 
-# download.html は COOP を外す
-location = /movie-editor/download.html {
-    alias /var/www/movie-editor/download.html;
-    add_header Cross-Origin-Opener-Policy "unsafe-none" always;
-    add_header Cross-Origin-Embedder-Policy "require-corp" always;
-}
+    # download.html は COOP を外す
+    location = /movie-editor/download.html {
+        alias /var/www/movie-editor/download.html;
+        add_header Cross-Origin-Opener-Policy "unsafe-none" always;
+        add_header Cross-Origin-Embedder-Policy "require-corp" always;
+    }
 
-# 静的アセットのキャッシュ（Vite のハッシュ付きファイル）
-location /movie-editor/assets/ {
-    alias /var/www/movie-editor/assets/;
-    expires 1y;
-    add_header Cache-Control "public, immutable" always;
-    add_header Cross-Origin-Opener-Policy "same-origin" always;
-    add_header Cross-Origin-Embedder-Policy "require-corp" always;
-}
+    # 静的アセットのキャッシュ（Vite のハッシュ付きファイル）
+    location /movie-editor/assets/ {
+        alias /var/www/movie-editor/assets/;
+        expires 1y;
+        add_header Cache-Control "public, immutable" always;
+        add_header Cross-Origin-Opener-Policy "same-origin" always;
+        add_header Cross-Origin-Embedder-Policy "require-corp" always;
+    }
 
-# WASM / フォントのキャッシュ
-location /movie-editor/ffmpeg/ {
-    alias /var/www/movie-editor/ffmpeg/;
-    expires 30d;
-    add_header Cache-Control "public" always;
-    add_header Cross-Origin-Opener-Policy "same-origin" always;
-    add_header Cross-Origin-Embedder-Policy "require-corp" always;
-}
+    # WASM / フォントのキャッシュ
+    location /movie-editor/ffmpeg/ {
+        alias /var/www/movie-editor/ffmpeg/;
+        expires 30d;
+        add_header Cache-Control "public" always;
+        add_header Cross-Origin-Opener-Policy "same-origin" always;
+        add_header Cross-Origin-Embedder-Policy "require-corp" always;
+    }
 
-location /movie-editor/fonts/ {
-    alias /var/www/movie-editor/fonts/;
-    expires 30d;
-    add_header Cache-Control "public" always;
-    add_header Cross-Origin-Opener-Policy "same-origin" always;
-    add_header Cross-Origin-Embedder-Policy "require-corp" always;
-}
+    location /movie-editor/fonts/ {
+        alias /var/www/movie-editor/fonts/;
+        expires 30d;
+        add_header Cache-Control "public" always;
+        add_header Cross-Origin-Opener-Policy "same-origin" always;
+        add_header Cross-Origin-Embedder-Policy "require-corp" always;
+    }
 ```
 
 > **注意**: Nginx の `add_header` は location 内で指定すると server レベルのヘッダーが上書きされるため、各 location に COOP/COEP を再記述している。
