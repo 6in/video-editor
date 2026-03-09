@@ -1,5 +1,6 @@
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
+import basicSsl from '@vitejs/plugin-basic-ssl'
 import path from 'path'
 
 function crossOriginIsolation(): Plugin {
@@ -23,13 +24,14 @@ function crossOriginIsolation(): Plugin {
 
 export default defineConfig({
   base: '/movie-editor/',
-  plugins: [react(), crossOriginIsolation()],
+  plugins: [react(), basicSsl(), crossOriginIsolation()],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
     },
   },
   server: {
+    host: '0.0.0.0',
     port: 5174,
     strictPort: true,
     headers: {
