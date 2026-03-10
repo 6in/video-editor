@@ -458,6 +458,22 @@ useEffect(() => {
     setSelectedId(null)
   }
 
+  const deleteSelected = () => {
+    if (selectedId) {
+      deleteSelectedOverlay()
+    } else if (selectedClipId) {
+      const clip = getClip(selectedClipId)
+      if (clip && clip.type === 'cut') {
+        commandExecute(new RemoveClipCommand(
+          { ...clip } as ClipData,
+          addClip as (trackId: string, clip: Omit<ClipData, 'id'>) => void,
+          removeClip,
+        ))
+        selectClip(null)
+      }
+    }
+  }
+
   const handleOverlayDragEnd = (id: string, before: Partial<Overlay>) => {
     const current = overlays.find(o => o.id === id)
     if (!current) return
@@ -712,19 +728,7 @@ useEffect(() => {
         case 'Delete':
         case 'Backspace':
           e.preventDefault()
-          if (selectedId) {
-            deleteSelectedOverlay()
-          } else if (selectedClipId) {
-            const clip = getClip(selectedClipId)
-            if (clip && clip.type === 'cut') {
-              commandExecute(new RemoveClipCommand(
-                { ...clip } as ClipData,
-                addClip as (trackId: string, clip: Omit<ClipData, 'id'>) => void,
-                removeClip,
-              ))
-              selectClip(null)
-            }
-          }
+          deleteSelected()
           break
         case 'ArrowLeft':
           e.preventDefault()
@@ -1162,8 +1166,8 @@ useEffect(() => {
           )}
           <div className="w-px h-6 bg-gray-600 mx-2" />
           <button
-            onClick={deleteSelectedOverlay}
-            disabled={!selectedId}
+            onClick={deleteSelected}
+            disabled={!selectedId && !(selectedClipId && getClip(selectedClipId)?.type === 'cut')}
             className="px-3 py-1.5 bg-gray-700 hover:bg-red-900/50 text-red-300 rounded text-sm disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Trash2 className="w-4 h-4 inline mr-1" />

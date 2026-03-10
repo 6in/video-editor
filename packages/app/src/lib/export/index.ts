@@ -731,11 +731,7 @@ function buildCutArgs(
     const cy = Math.round(cropRegion.y * videoHeight)
     cropFilter = `crop=${cw}:${ch}:${cx}:${cy}`
   }
-  const effectiveW = cropRegion ? Math.round(cropRegion.width * videoWidth) : videoWidth
-  const effectiveH = cropRegion ? Math.round(cropRegion.height * videoHeight) : videoHeight
-  const scaleFilter = (scale && scale !== 1)
-    ? `scale=${Math.round(effectiveW * scale / 2) * 2}:${Math.round(effectiveH * scale / 2) * 2}`
-    : ''
+  // Note: scale is applied externally via appendScaleFilter after buildCutArgs
   const segments = getKeepSegments(cutRegions, duration)
   const n = segments.length
   const isGif = !!gifOptions
@@ -805,7 +801,6 @@ function buildCutArgs(
     }
     const allSimple = [...simpleFilters]
     if (cropFilter) allSimple.push(cropFilter)
-    if (scaleFilter) allSimple.push(scaleFilter)
     const baseFilters = allSimple.length > 0 ? allSimple.join(',') : 'null'
     if (isGif) {
       const gifFilter = baseFilters === 'null' ? palettePart : `${baseFilters},${palettePart}`
@@ -847,9 +842,8 @@ function buildCutArgs(
     }
     flushSimple()
 
-    // Append crop and scale if needed
+    // Append crop if needed (scale is applied externally via appendScaleFilter)
     if (cropFilter) simpleBuffer.push(cropFilter)
-    if (scaleFilter) simpleBuffer.push(scaleFilter)
     if (simpleBuffer.length > 0) flushSimple()
 
     // Final label
